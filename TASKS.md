@@ -16,3 +16,23 @@ Run python tests/verify.py to check the included MP4. Running python tests/brows
 - [ ] Exercise real cameras, variable frame rates, rotation metadata, non-Latin fonts, every accepted container, other Linux distributions and large projects.
 - [ ] Test hostile local concurrent filesystem changes before considering shared workspaces. No independent security audit.
 - [ ] Consider background previews, clip thumbnails and additional motion poses after review.
+
+## Editor design and operating model
+
+The person editing and the agent use the same versioned project, validated commands, undo history and FFmpeg render path. Keep the static Go binary and embedded vanilla UI. No chat pane, agent harness, extra skills or service integrations in RayCut.
+
+The reference points are T3 Code's persistent project navigation and Raygent's quiet surfaces and readable type. Start with APV UI Kit's shell, toolbar, menus and reflow rules. Keep the transport and inspector next to the image, with a shared time ruler, zoom and three color-coded lanes underneath. Placement and width encode start and duration. Overlapping items stack. Right-click or choose Clip tools for the selected item. On narrow screens the library moves into a drawer, the ribbon wraps, the tracks scroll together and the inspector follows them. The question mark lists shortcuts. Never substitute the source still for a rendered preview without labeling it.
+
+Use ~/Projects/RayCut by default, or deliberately choose a library with RAYCUT_ROOT or --root. An explicit project path stays where it is. Keep originals untouched and project-owned media, snippet ranges, history and exports together. References in project.json remain relative. Cache derived artwork in process memory. Never migrate or auto-sync projects on launch.
+
+### Planned use, no deployment in this change
+
+- Anchor and the laptop may run the same RayCut build against local, fully synchronized copies of a library, including a user-selected SolDrive folder. Finish syncing before opening on the other machine. Use one writer per cut. Save agent revisions in separate project folders before editing. Local revision checks and directory locks cannot reconcile edits across machines.
+- Export renders on the device where the command runs. No worker queue or remote rendering protocol. Anchor listens on loopback only. Sol would share that port privately to APV's devices, without LAN/public binding or a second login. The sharing layer must preserve the local Host and same-origin protections. No Sol route, proxy or host change has been made or tested.
+- One persistent Raygent Coder container on Anchor would mount the entire approved RayCut library. Reuse the cached Debian Workbox image and pull only when missing or explicitly updated. Coder works with FFmpeg, the RayCut CLI, JSON and AGENTS.md. Phone and laptop are Raygent clients. No silent fallback to a laptop worker. Regular chat with the existing Coder is a possible Raygent feature outside this editor.
+
+### Redesign verification
+
+- The comparison uses the previous master c03b2f0 and the new editor on the same flower footage. See evidence/before-desktop.png, after-desktop.png, before-phone.png, after-phone.png and tools-{desktop,phone}.png. The source is MDN's CC0 flower.mp4, cut into three four-second variations with an added synthetic tone.
+- Run python tests/layout.py /path/to/flower.mp4 after building. It starts ./raycut with a fresh HOME and a test RAYCUT_ROOT, creates a project, imports the clips and WAV, adds a lower third, renders and plays the preview, then restarts the app for touch testing. It checks both desktop right-click and phone Clip tools, split, undo, trim, export and reopening a CLI edit. The phone pass also imports an additional audio file. Both exports measured 1280×720, 275 frames, 11.000 seconds at 25 fps with 48 kHz AAC. The desktop pass checks keyboard undo and reordering.
+- Chromium at 1440×940 and touch emulation at 390×844. Additional ribbon and page overflow checks at 320×620, 360×740, 768×1024 and 844×390. No physical phone, other browser, SolDrive sync, Anchor, Raygent or remote sharing verified. The configured root was a local test directory only.

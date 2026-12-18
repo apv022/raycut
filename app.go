@@ -1,7 +1,7 @@
 package main
 
 import (
-	_ "embed"
+	"embed"
 	"fmt"
 	"io"
 	"net"
@@ -12,6 +12,9 @@ import (
 	"strings"
 	"time"
 )
+
+//go:embed web
+var resources embed.FS
 
 //go:embed index.html
 var page []byte
@@ -150,7 +153,7 @@ func handler(host string) http.HandlerFunc {
 			}
 		}()
 		h := w.Header()
-		h.Set("Content-Security-Policy", "default-src 'self'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; frame-ancestors 'none'; object-src 'none'; base-uri 'none'")
+		h.Set("Content-Security-Policy", "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; frame-ancestors 'none'; object-src 'none'; base-uri 'none'")
 		h.Set("X-Content-Type-Options", "nosniff")
 		h.Set("Cache-Control", "no-store")
 		h.Set("Cross-Origin-Resource-Policy", "same-origin")
@@ -165,6 +168,20 @@ func handler(host string) http.HandlerFunc {
 		if r.Method == "GET" && r.URL.Path == "/" {
 			h.Set("Content-Type", "text/html; charset=utf-8")
 			w.Write(page)
+			return
+		}
+		if r.Method == "GET" && strings.HasPrefix(r.URL.Path, "/web/") {
+			b, e := resources.ReadFile(r.URL.Path[1:])
+			if e != nil {
+				http.NotFound(w, r)
+				return
+			}
+			h.Set("Content-Type", map[string]string{".js": "text/javascript", ".css": "text/css", ".svg": "image/svg+xml"}[filepath.Ext(r.URL.Path)])
+			w.Write(b)
+			return
+		}
+		if r.Method == "GET" && r.URL.Path == "/art" {
+			art(w, r, s)
 			return
 		}
 		if r.Method == "GET" && r.URL.Path == "/movie" {
@@ -222,7 +239,10 @@ func main() {
 	a := os.Args[1:]
 	home, e := os.UserHomeDir()
 	must(e)
-	root = filepath.Join(home, "Projects", "RayCut")
+	root = os.Getenv("RAYCUT_ROOT")
+	if root == "" {
+		root = filepath.Join(home, "Projects", "RayCut")
+	}
 	explicit := len(a) > 0 && a[0] == "--root"
 	if explicit {
 		check(len(a) > 1, "--root needs a folder")
