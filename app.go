@@ -1,0 +1,294 @@
+package main
+
+import (
+	_ "embed"
+	"fmt"
+	"io"
+	"net"
+	"net/http"
+	"os"
+	"path/filepath"
+	"regexp"
+	"strings"
+	"time"
+)
+
+//go:embed index.html
+var page []byte
+var root, single string
+
+type Item struct {
+	Folder, Name, Path string
+	Recent             bool
+	Exports            []string
+}
+type Listing struct {
+	Root   string
+	Items  []Item
+	Single string
+}
+
+func folder(s string) bool {
+	return s != "" && s != "." && s != ".." && filepath.Base(s) == s && len(s) <= 200
+}
+func dir(s string) {
+	fi, e := os.Lstat(s)
+	must(e)
+	check(fi.IsDir(), "need a real directory, no symlinks: "+s)
+}
+func enter(s string) {
+	check(folder(s) && (single == "" || s == single), "invalid project folder")
+	dir(s)
+	must(os.Chdir(s))
+	for _, x := range []string{"media", "exports", "scratch"} {
+		dir(x)
+	}
+}
+
+var movie = regexp.MustCompile(`^exports/(preview|export)-[0-9a-f]{12}-render[0-9]+\.mp4$`)
+
+func item(s string) (v Item) {
+	defer func() {
+		if recover() != nil {
+			v = Item{}
+		}
+		os.Chdir(root)
+	}()
+	enter(s)
+	var p Project
+	decode(read("project.json"), &p)
+	p.validate()
+	_, e := os.Lstat("scratch/recent")
+	v = Item{s, p.Name, filepath.Join(root, s), e == nil, []string{}}
+	entries, _ := os.ReadDir("exports")
+	for _, x := range entries {
+		if x.Type().IsRegular() && movie.MatchString("exports/"+x.Name()) {
+			v.Exports = append(v.Exports, x.Name())
+		}
+	}
+	return
+}
+
+// All changes to the process working directory, including movie reads, hold mutex.
+// Child processes inherit only the chosen project as their working directory.
+func action(s string, c Command, name string, r io.Reader) (out any) {
+	mutex.Lock()
+	defer mutex.Unlock()
+	defer os.Chdir(root)
+	defer func() {
+		if v := recover(); v != nil {
+			out = Result{Error: fmt.Sprint(v)}
+		}
+	}()
+	if c.Op == "list" {
+		l := Listing{root, []Item{}, single}
+		dirs, e := os.ReadDir(".")
+		must(e)
+		for _, x := range dirs {
+			if x.IsDir() && (single == "" || single == x.Name()) {
+				if v := item(x.Name()); v.Name != "" {
+					l.Items = append(l.Items, v)
+				}
+			}
+		}
+		return l
+	}
+	if c.Op == "init" {
+		check(single == "" && folder(s) && len(strings.TrimSpace(s)) > 0 && len(s) <= 100, "choose a new folder name, 1–100 bytes")
+		must(os.Mkdir(s, 0700))
+		for _, x := range []string{"media", "exports", "scratch"} {
+			must(os.Mkdir(filepath.Join(s, x), 0700))
+		}
+		c.Name = s
+	}
+	enter(s)
+	if c.Op == "forget" {
+		regular("project.json")
+		if _, e := os.Lstat("scratch/recent"); e == nil {
+			regular("scratch/recent")
+			b := read("scratch/recent")
+			check(string(b) == "raycut recent\n", "unexpected marker")
+			must(os.Remove("scratch/recent"))
+		}
+		return struct{}{}
+	}
+	if c.Op == "open" {
+		c.Op = "inspect"
+		c.Name = "open"
+	}
+	res := run(c, name, r)
+	if res.Error == "" && (c.Op == "init" || c.Op == "inspect" && c.Name == "open") {
+		if _, e := os.Lstat("scratch/recent"); os.IsNotExist(e) {
+			save("scratch/recent", []byte("raycut recent\n"))
+		}
+	}
+	if res.Output != "" {
+		res.Output = filepath.Join(root, s, res.Output)
+	}
+	return res
+}
+func sendMovie(w http.ResponseWriter, r *http.Request, s, path string) {
+	mutex.Lock()
+	defer mutex.Unlock()
+	defer os.Chdir(root)
+	enter(s)
+	check(movie.MatchString(path), "invalid output")
+	regular(path)
+	f, e := os.Open(path)
+	must(e)
+	defer f.Close()
+	info, e := f.Stat()
+	must(e)
+	w.Header().Set("Content-Type", "video/mp4")
+	http.ServeContent(w, r, path, info.ModTime(), f)
+}
+func handler(host string) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		defer func() {
+			if v := recover(); v != nil {
+				http.Error(w, fmt.Sprint(v), 400)
+			}
+		}()
+		h := w.Header()
+		h.Set("Content-Security-Policy", "default-src 'self'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; frame-ancestors 'none'; object-src 'none'; base-uri 'none'")
+		h.Set("X-Content-Type-Options", "nosniff")
+		h.Set("Cache-Control", "no-store")
+		h.Set("Cross-Origin-Resource-Policy", "same-origin")
+		origin := r.Header.Get("Origin")
+		site := r.Header.Get("Sec-Fetch-Site")
+		if r.Host != host || origin != "" && origin != "http://"+host || site != "" && site != "same-origin" && site != "none" {
+			http.Error(w, "local requests only", 403)
+			return
+		}
+		q := r.URL.Query()
+		s := q.Get("project")
+		if r.Method == "GET" && r.URL.Path == "/" {
+			h.Set("Content-Type", "text/html; charset=utf-8")
+			w.Write(page)
+			return
+		}
+		if r.Method == "GET" && r.URL.Path == "/movie" {
+			sendMovie(w, r, s, q.Get("path"))
+			return
+		}
+		if r.Method != "POST" || origin != "http://"+host || r.Header.Get("X-RayCut") != "1" {
+			http.Error(w, "same-origin POST required", 403)
+			return
+		}
+		var c Command
+		var src io.Reader
+		if r.URL.Path == "/upload" {
+			c.Op = "import"
+			c.Revision = q.Get("rev")
+			src = http.MaxBytesReader(w, r.Body, 1<<30)
+		} else {
+			check(r.URL.Path == "/command", "unknown endpoint")
+			b, e := io.ReadAll(http.MaxBytesReader(w, r.Body, 65536))
+			must(e)
+			decode(b, &c)
+			check(c.Op != "import", "use upload")
+		}
+		h.Set("Content-Type", "application/json")
+		w.Write(encode(action(s, c, q.Get("name"), src)))
+	}
+}
+func serve() {
+	l, e := net.Listen("tcp4", "127.0.0.1:0")
+	must(e)
+	host := l.Addr().String()
+	fmt.Println("http://" + host)
+	server := http.Server{Handler: handler(host), ReadHeaderTimeout: 5 * time.Second, IdleTimeout: 60 * time.Second, ReadTimeout: 10 * time.Minute}
+	must(server.Serve(l))
+}
+func makeRoot(path string) {
+	if path == "/" {
+		return
+	}
+	makeRoot(filepath.Dir(path))
+	if _, e := os.Lstat(path); os.IsNotExist(e) {
+		if e = os.Mkdir(path, 0700); !os.IsExist(e) {
+			must(e)
+		}
+	}
+	dir(path)
+}
+func main() {
+	defer func() {
+		if v := recover(); v != nil {
+			os.Stdout.Write(encode(Result{Error: fmt.Sprint(v)}))
+			os.Exit(1)
+		}
+	}()
+	a := os.Args[1:]
+	home, e := os.UserHomeDir()
+	must(e)
+	root = filepath.Join(home, "Projects", "RayCut")
+	explicit := len(a) > 0 && a[0] == "--root"
+	if explicit {
+		check(len(a) > 1, "--root needs a folder")
+		root = a[1]
+		a = a[2:]
+	}
+	if len(a) == 0 {
+		a = []string{"serve"}
+	}
+	s := ""
+	if a[0] == "create" {
+		check(len(a) == 2, "create NAME")
+		s = a[1]
+		a = []string{"init"}
+	} else if a[0] != "serve" && a[0] != "list" {
+		check(len(a) >= 2, "raycut [--root DIR] create NAME | list | serve | PROJECT init|open|inspect|rename NAME|import NAME|edit JSON|undo|preview|export|serve")
+		if explicit {
+			check(folder(a[0]), "project must be a child name")
+			s = a[0]
+		} else {
+			path, e := filepath.Abs(a[0])
+			must(e)
+			root = filepath.Dir(path)
+			s = filepath.Base(path)
+		}
+		a = a[1:]
+		if a[0] == "serve" {
+			single = s
+		}
+	}
+
+	root, e = filepath.Abs(root)
+	must(e)
+	check(root != "/" || single != "", "choose a dedicated workspace folder")
+	if s == "" || a[0] == "init" {
+		makeRoot(root)
+	}
+	dir(root)
+	real, e := filepath.EvalSymlinks(root)
+	must(e)
+	check(real == root, "use physical root path: "+real)
+	must(os.Chdir(root))
+	if a[0] == "serve" {
+		if single != "" {
+			enter(single)
+			regular("project.json")
+			must(os.Chdir(root))
+		}
+		serve()
+		return
+	}
+	c := Command{Op: a[0]}
+	name := ""
+	switch c.Op {
+	case "edit":
+		check(len(a) == 2, "edit needs JSON")
+		decode([]byte(a[1]), &c)
+		check(c.Op != "list" && c.Op != "init" && c.Op != "import", "use standalone command")
+	case "import", "rename":
+		check(len(a) == 2, "provide a name")
+		name = a[1]
+		c.Name = name
+	}
+	out := action(s, c, name, nil)
+	os.Stdout.Write(encode(out))
+	if v, ok := out.(Result); ok && v.Error != "" {
+		os.Exit(1)
+	}
+}

@@ -1,0 +1,92 @@
+{
+  "Name": "Morning",
+  "Version": 1,
+  "Aspect": "16:9",
+  "Assets": [
+    {
+      "Name": "19446b.mp4",
+      "File": "bdab3c79d45dfec332970f73d3aaf65f2dd54c9b905dfcd200e806c4238b0a05.mp4",
+      "Kind": "video",
+      "Frames": 50,
+      "Audio": true
+    },
+    {
+      "Name": "b34337.mp4",
+      "File": "d08b4b300adefd2969d921d1bbafa7ffb7a437a59ad3a1c53ea872df16d14d8d.mp4",
+      "Kind": "video",
+      "Frames": 50,
+      "Audio": true
+    },
+    {
+      "Name": "147452.mp4",
+      "File": "6e345c4a5a6d98d8b5d07618e90f93518df03b249603874c445c19d50a590c0c.mp4",
+      "Kind": "video",
+      "Frames": 50,
+      "Audio": true
+    },
+    {
+      "Name": "music.wav",
+      "File": "4bd7243ffecfe4e4e56f92fd5c6392a8993a03cb1cd2f60b7ebdb638d4b7ed39.wav",
+      "Kind": "audio",
+      "Frames": 175,
+      "Audio": true
+    }
+  ],
+  "Video": [
+    {
+      "Asset": 0,
+      "In": 0,
+      "Frames": 50,
+      "Start": 0,
+      "Fade": 0,
+      "Gain": 1
+    },
+    {
+      "Asset": 2,
+      "In": 0,
+      "Frames": 50,
+      "Start": 0,
+      "Fade": 0,
+      "Gain": 1
+    },
+    {
+      "Asset": 1,
+      "In": 0,
+      "Frames": 50,
+      "Start": 0,
+      "Fade": 0,
+      "Gain": 1
+    }
+  ],
+  "Music": [
+    {
+      "Asset": 3,
+      "In": 0,
+      "Frames": 175,
+      "Start": 0,
+      "Fade": 10,
+      "Gain": 0.35
+    }
+  ],
+  "Titles": [
+    {
+      "Text": "Your name",
+      "Start": 0,
+      "Frames": 75,
+      "From": {
+        "X": 0.04,
+        "Y": 0.82,
+        "Scale": 0.75,
+        "Opacity": 0.2
+      },
+      "To": {
+        "X": 0.15,
+        "Y": 0.82,
+        "Scale": 1,
+        "Opacity": 1
+      },
+      "Ease": "smooth"
+    }
+  ],
+  "Parent": "277b1ae4a82f4e815be15c5c5d7bd5398201dd2ee0d4eb1b5012f0cc32844e4d"
+}

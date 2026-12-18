@@ -1,0 +1,4 @@
+/raycut
+__pycache__/
+example/exports/*
+!example/exports/.keep

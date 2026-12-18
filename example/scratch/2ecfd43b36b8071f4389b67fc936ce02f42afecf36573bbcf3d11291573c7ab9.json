@@ -1,0 +1,56 @@
+{
+  "Name": "Morning",
+  "Version": 1,
+  "Aspect": "16:9",
+  "Assets": [
+    {
+      "Name": "19446b.mp4",
+      "File": "bdab3c79d45dfec332970f73d3aaf65f2dd54c9b905dfcd200e806c4238b0a05.mp4",
+      "Kind": "video",
+      "Frames": 50,
+      "Audio": true
+    },
+    {
+      "Name": "b34337.mp4",
+      "File": "d08b4b300adefd2969d921d1bbafa7ffb7a437a59ad3a1c53ea872df16d14d8d.mp4",
+      "Kind": "video",
+      "Frames": 50,
+      "Audio": true
+    },
+    {
+      "Name": "147452.mp4",
+      "File": "6e345c4a5a6d98d8b5d07618e90f93518df03b249603874c445c19d50a590c0c.mp4",
+      "Kind": "video",
+      "Frames": 50,
+      "Audio": true
+    },
+    {
+      "Name": "music.wav",
+      "File": "4bd7243ffecfe4e4e56f92fd5c6392a8993a03cb1cd2f60b7ebdb638d4b7ed39.wav",
+      "Kind": "audio",
+      "Frames": 175,
+      "Audio": true
+    }
+  ],
+  "Video": [
+    {
+      "Asset": 0,
+      "In": 0,
+      "Frames": 50,
+      "Start": 0,
+      "Fade": 0,
+      "Gain": 1
+    },
+    {
+      "Asset": 1,
+      "In": 0,
+      "Frames": 50,
+      "Start": 0,
+      "Fade": 0,
+      "Gain": 1
+    }
+  ],
+  "Music": [],
+  "Titles": [],
+  "Parent": "86176d4856b67623bc7a5b98f848d0e3c7a7d59e68c5c650df732f09513d8175"
+}

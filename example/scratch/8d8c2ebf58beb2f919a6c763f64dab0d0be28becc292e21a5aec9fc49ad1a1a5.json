@@ -1,0 +1,32 @@
+{
+  "Name": "Morning",
+  "Version": 1,
+  "Aspect": "16:9",
+  "Assets": [
+    {
+      "Name": "19446b.mp4",
+      "File": "bdab3c79d45dfec332970f73d3aaf65f2dd54c9b905dfcd200e806c4238b0a05.mp4",
+      "Kind": "video",
+      "Frames": 50,
+      "Audio": true
+    },
+    {
+      "Name": "b34337.mp4",
+      "File": "d08b4b300adefd2969d921d1bbafa7ffb7a437a59ad3a1c53ea872df16d14d8d.mp4",
+      "Kind": "video",
+      "Frames": 50,
+      "Audio": true
+    },
+    {
+      "Name": "147452.mp4",
+      "File": "6e345c4a5a6d98d8b5d07618e90f93518df03b249603874c445c19d50a590c0c.mp4",
+      "Kind": "video",
+      "Frames": 50,
+      "Audio": true
+    }
+  ],
+  "Video": [],
+  "Music": [],
+  "Titles": [],
+  "Parent": "f2840fd4f8a2ff8c4ebe71723992da80e18b3eb629cfb08e14c893a76467183d"
+}

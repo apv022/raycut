@@ -1,0 +1,550 @@
+<!doctype html><html lang=en><meta charset=utf-8><meta name=viewport content="width=device-width,initial-scale=1">
+<title>RayCut • Local editor</title>
+<style>
+* {
+    box-sizing: border-box
+}
+
+body {
+    margin: 0;
+    background: #101116;
+    color: #eeeef6;
+    font: 14px system-ui;
+    --edge: #30323e;
+    --mint: #84efd0
+}
+
+header,
+.row,
+nav {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    flex-wrap: wrap
+}
+
+header {
+    padding: 16px 3%;
+    border-bottom: 1px solid var(--edge);
+    background: #191a21
+}
+
+strong {
+    font-size: 20px;
+    letter-spacing: -1px;
+    margin-right: 14px
+}
+
+strong:before {
+    content: '◢ ';
+    color: var(--mint)
+}
+
+main {
+    width: 94%;
+    margin: 22px auto
+}
+
+section,
+article,
+aside {
+    border-radius: 14px;
+    background: #1a1b23;
+    padding: 18px;
+    border: 1px solid var(--edge);
+    min-width: 0
+}
+
+article {
+    margin: 12px 0
+}
+
+h1 {
+    font-size: 36px;
+    letter-spacing: -1px
+}
+
+h2 {
+    font-size: 16px;
+    margin: 0 0 14px
+}
+
+p,
+small,
+label,
+summary {
+    color: #afb3c8;
+    line-height: 1.6;
+    overflow-wrap: anywhere
+}
+
+small {
+    font-size: 12px
+}
+
+button,
+input,
+select,
+.btn {
+    font: inherit;
+    color: inherit;
+    border: 1px solid #393b48;
+    background: #282a35;
+    border-radius: 8px;
+    padding: 9px 12px;
+    max-width: 100%
+}
+
+input {
+    background: #12131b;
+    min-width: 0
+}
+
+button,
+.btn,
+summary {
+    cursor: pointer
+}
+
+button:hover,
+.btn:hover {
+    border-color: var(--mint)
+}
+
+button:disabled {
+    opacity: .45;
+    cursor: default
+}
+
+.primary {
+    background: var(--mint);
+    color: #0b2722;
+    font-weight: 650
+}
+
+.push {
+    margin-left: auto
+}
+
+.grid {
+    display: grid;
+    grid-template-columns: 240px 1fr 304px;
+    gap: 14px;
+    margin-bottom: 14px
+}
+
+.stage {
+    background: #090a0e;
+    display: grid;
+    place-items: center;
+    position: relative;
+    min-height: 350px
+}
+
+video {
+    width: 100%;
+    height: clamp(300px, 44vh, 590px);
+    object-fit: contain
+}
+
+aside {
+    max-height: calc(44vh + 118px);
+    overflow: auto
+}
+
+.asset {
+    margin-top: 12px;
+    border-top: 1px solid var(--edge);
+    padding-top: 12px;
+    overflow-wrap: anywhere
+}
+
+.asset button {
+    padding: 6px 9px;
+    font-size: 12px;
+    margin-top: 6px
+}
+
+.track {
+    display: flex;
+    align-items: center;
+    gap: 5px;
+    margin: 8px 0;
+    overflow: auto;
+    background: #13141b;
+    border-radius: 8px;
+    padding: 7px
+}
+
+.track b {
+    width: 78px;
+    flex: none;
+    font-size: 12px;
+    color: #bfc4d7
+}
+
+.track button {
+    flex: none;
+    text-align: left;
+    background: #2b5061;
+    border-color: #48788b
+}
+
+.track.Titles button {
+    background: #533c76;
+    border-color: #7957a9
+}
+
+.track.Music button {
+    background: #1c5146;
+    border-color: #347860
+}
+
+.track button.active {
+    border-color: white;
+    box-shadow: 0 0 0 1px white
+}
+
+.fields {
+    display: grid;
+    gap: 8px;
+    grid-template-columns: 1fr 1fr;
+    margin: 10px 0
+}
+
+.fields input,
+label input {
+    display: block;
+    width: 100%;
+    padding: 6px
+}
+
+label {
+    font-size: 12px
+}
+
+a,
+#status {
+    color: var(--mint);
+    overflow-wrap: anywhere
+}
+
+#status {
+    min-height: 24px;
+    margin: 6px 3%;
+    font-size: 13px
+}
+
+.home {
+    max-width: 900px;
+    margin: 50px auto
+}
+
+#project {
+    max-width: 260px;
+    overflow: hidden;
+    white-space: nowrap;
+    text-overflow: ellipsis
+}
+
+body.busy main,
+body.busy header {
+    pointer-events: none;
+    opacity: .65
+}
+
+details {
+    margin: 12px 0
+}
+
+a {
+    display: block;
+    padding: 5px
+}
+
+@media(max-width:1000px) {
+    .grid {
+        grid-template-columns: 1fr 1fr
+    }
+
+    .stage {
+        grid-column: 1/-1;
+        grid-row: 1
+    }
+
+    aside {
+        max-height: none
+    }
+}
+
+@media(max-width:600px) {
+    .grid {
+        display: block
+    }
+
+    .grid>* {
+        margin-bottom: 10px
+    }
+
+    .home {
+        margin: 20px
+    }
+}
+</style>
+<header><strong>RayCut</strong><nav id=nav></nav><small class=push>● Local workspace</small></header>
+<div id=status role=status></div><main></main>
+<script>
+const $ = s => document.querySelector(s),
+    main = $('main'),
+    nav = $('nav'),
+    esc = s => String(s).replaceAll('&', '&amp;').replaceAll('<', '&lt;').replaceAll('>', '&gt;').replaceAll('"', '&quot;')
+let folder = '',
+    p, rev, list, track = 'Video',
+    index = 0,
+    busy = false,
+    preview = ''
+const message = s => $('#status').textContent = s
+async function task(fn) {
+    if (busy) return
+    busy = true;
+    document.body.classList.add('busy');
+    message('Working…')
+    try {
+        await fn();
+        if ($('#status').textContent === 'Working…') message('')
+    } catch (e) {
+        message(e.message)
+    } finally {
+        busy = false;
+        document.body.classList.remove('busy')
+    }
+}
+async function api(Op, data = {}, file) {
+    const params = new URLSearchParams({
+        project: folder,
+        name: file?.name || '',
+        rev: rev || ''
+    })
+    const response = await fetch((file ? '/upload?' : '/command?') + params, {
+        method: 'POST',
+        headers: {
+            'X-RayCut': '1'
+        },
+        body: file || JSON.stringify({
+            Op,
+            ...data
+        })
+    })
+    if (!response.ok) throw Error(await response.text())
+    const r = await response.json();
+    if (r.Error) throw Error(r.Error);
+    return r
+}
+
+function movie(path) {
+    return '/movie?' + new URLSearchParams({
+        project: folder,
+        path: 'exports/' + path
+    })
+}
+async function home() {
+    list = await api('list');
+    nav.textContent = 'Projects';
+    folder = '';
+    preview = ''
+    const cards = recent => list.Items.map((v, i) => v.Recent === recent ? `<article><div class=row><b>${esc(v.Name)}</b><button class="primary push" data-open=${i}>Open</button>${recent?`<button data-hide=${i}>Remove from recent</button>`:''}</div><p>${esc(v.Path)}/exports</p><small>${v.Exports.length} rendered files</small></article>` : '').join('')
+    main.innerHTML = `<div class=home><h1>Projects</h1><p>${esc(list.Root)}</p>${list.Single?'':`<form class=row><input required placeholder="Project name" maxlength=90><button class=primary>Create project</button></form>`}<br><h2>Recent</h2>${cards(true)||'<p>No recent projects yet.</p>'}<h2>Other projects</h2>${cards(false)||'<p>Projects in this folder appear here.</p>'}</div>`
+    if ($('form')) $('form').onsubmit = e => {
+        e.preventDefault();
+        task(() => openProject($('form input').value, 'init'))
+    }
+    main.querySelectorAll('[data-open]').forEach(b => b.onclick = () => task(() => openProject(list.Items[b.dataset.open].Folder)))
+    main.querySelectorAll('[data-hide]').forEach(b => b.onclick = () => task(async () => {
+        folder = list.Items[b.dataset.hide].Folder;
+        await api('forget');
+        await home()
+    }))
+}
+async function openProject(s, op = 'open') {
+    folder = s;
+    track = 'Video';
+    index = 0;
+    preview = '';
+    await update(await api(op))
+}
+async function update(r) {
+    p = r.Project;
+    rev = r.Revision;
+    list = await api('list');
+    const item = list.Items.find(i => i.Folder === folder)
+    if (!item) throw Error('Project unavailable. Reload.')
+    const duration = p.Video.reduce((a, c) => a + c.Frames, 0) / 25
+    nav.innerHTML = `<button id=back>‹ Projects</button><b id=project>${esc(p.Name)}</b><button id=rename>Rename</button><button id=undo ${p.Parent?'':'disabled'}>↶ Undo</button><select aria-label=Aspect><option>16:9</option><option>9:16</option></select><button id=export class=primary>Export MP4</button>`
+    $('#back').onclick = () => task(home);
+    $('#rename').onclick = () => {
+        const Name = prompt('Display name', p.Name);
+        if (Name) edit('rename', {
+            Name
+        })
+    }
+    $('#undo').onclick = () => edit('undo');
+    $('select').value = p.Aspect;
+    $('select').onchange = e => edit('aspect', {
+        Aspect: e.target.value
+    })
+    $('#export').onclick = () => build('export')
+    const name = c => c.Text || p.Assets[c.Asset].Name
+    main.innerHTML = `<div class=grid><aside><h2>Media</h2><label class=btn>＋ Import files<input type=file multiple hidden accept="video/*,audio/*,image/*" style="display:none"></label><p>Video, photos or audio</p>${p.Assets.map((a,i)=>`<div class=asset>${esc(a.Name)}<br><small>${a.Kind} · ${a.Kind==='photo'?'still':a.Frames/25+' s'}</small><br>${a.Kind!=='audio'?`<button data-add=${i}>＋ Video</button>`:''}${a.Audio?` <button data-music=${i}>＋ Music</button>`:''}</div>`).join('')}</aside>
+ <section class=stage>${preview?`<video controls src="${esc(preview)}"></video>`:`<p>${duration?'Build a preview to watch this cut':'Import media, then add a clip to Video'}</p>`}<div class=row><button id=preview>▶ Build preview</button><small>${duration.toFixed(2)} s · 25 fps</small></div></section><aside id=inspector></aside></div>
+ <section><div class=row><h2>Timeline</h2><button class=push id=title>＋ Title</button><button id=lower>＋ Lower third</button></div>${['Titles','Video','Music'].map(t=>`<div class="track ${t}"><b>${t}</b>${p[t].map((c,i)=>`<button data-track=${t} data-i=${i} class="${track===t&&index===i?'active':''}">${esc(name(c))} · ${c.Frames/25}s${c.Start?' at '+c.Start/25+'s':''}</button>`).join('')||'<small>Empty</small>'}</div>`).join('')}</section>
+ <details><summary>Files · ${esc(item.Path)}/exports</summary>${item.Exports.map(x=>`<a download href="${esc(movie(x))}">${esc(x)}</a>`).join('')}</details><small>Saved locally · ${rev.slice(0,12)} · All times in seconds</small>`
+    $('#preview').onclick = () => build('preview')
+    $('input[type=file]').onchange = e => task(async () => {
+        try {
+            for (const file of Array.from(e.target.files)) {
+                const r = await api('import', {}, file);
+                rev = r.Revision
+            }
+        } finally {
+            await update(await api('inspect'))
+        }
+    })
+    main.querySelectorAll('[data-add],[data-music]').forEach(b => b.onclick = () => {
+        const Asset = +(b.dataset.add ?? b.dataset.music),
+            a = p.Assets[Asset];
+        track = b.dataset.add ? 'Video' : 'Music';
+        index = p[track].length
+        edit('insert', {
+            Clip: {
+                Asset,
+                Frames: a.Kind === 'photo' ? 75 : a.Frames,
+                Gain: track === 'Music' ? .35 : 1
+            }
+        })
+    })
+    main.querySelectorAll('[data-track]').forEach(b => b.onclick = () => {
+        track = b.dataset.track;
+        index = +b.dataset.i;
+        main.querySelectorAll('[data-track]').forEach(x => x.classList.toggle('active', x === b));
+        inspect()
+    })
+    for (const lower of [true, false]) $(lower ? '#lower' : '#title').onclick = () => {
+        track = 'Titles';
+        index = p.Titles.length;
+        const Y = lower ? .82 : .5
+        edit('title', {
+            Title: {
+                Text: lower ? 'Your name' : 'Your title',
+                Frames: Math.min(75, Math.round(duration * 25) || 75),
+                Start: 0,
+                Ease: 'smooth',
+                From: {
+                    X: .04,
+                    Y,
+                    Scale: .75,
+                    Opacity: .2
+                },
+                To: {
+                    X: lower ? .15 : .5,
+                    Y,
+                    Scale: 1,
+                    Opacity: 1
+                }
+            }
+        })
+    }
+    inspect()
+}
+
+function edit(op, data = {}) {
+    task(async () => {
+        const r = await api(op, {
+            Revision: rev,
+            Track: track,
+            Index: index,
+            ...data
+        });
+        if (op === 'move') index = data.To;
+        preview = '';
+        await update(r);
+        message('Saved · rebuild preview to see changes')
+    })
+}
+
+function build(op) {
+    task(async () => {
+        message('Rendering ' + op + '…');
+        const r = await api(op, {
+            Revision: rev
+        });
+        preview = movie(r.Output.split('/').pop());
+        await update(r);
+        message(r.Output);
+        $('video').play().catch(() => {})
+    })
+}
+
+function inspect() {
+    const box = $('#inspector'),
+        c = p[track][index],
+        title = track === 'Titles'
+    if (!c) {
+        box.innerHTML = '<h2>Inspector</h2><p>Select a timeline item to adjust it. Add a title to animate text.</p>';
+        return
+    }
+    const field = (id, label, n) => `<label>${label}<input id="${id}" type=number step=any value="${n}"></label>`,
+        val = id => Number($('#' + id).value),
+        frames = id => Math.round(val(id) * 25)
+    box.innerHTML = `<h2>${title?'Title motion':'Clip settings'}</h2>${title?`<label>Text<input id=text value="${esc(c.Text)}"></label>`:''}<div class=fields>${track==='Video'?'':field('start','Start',c.Start/25)}${title?'':field('in','Source in',c.In/25)}${field('length','Duration',c.Frames/25)}${title?`<label>Easing<select id=ease><option>smooth</option><option>linear</option></select></label>`:field('gain','Volume %',c.Gain*100)+field('fade','Audio fade in/out',c.Fade/25)}</div>
+ ${title?`<small>From → To · X, Y and opacity 0–1</small><div class=fields>${['X','Y','Scale','Opacity'].map(k=>['From','To'].map(d=>field(d+k,d+' '+k,c[d][k])).join('')).join('')}</div>`:`<div class=row><button id=left ${index?'':'disabled'}>← Earlier</button><button id=right ${index+1<p[track].length?'':'disabled'}>Later →</button></div><div class=fields>${field('at','Split after',c.Frames/50)}<button id=split>Split</button></div>`}
+ <div class=row><button id=apply class=primary>Apply</button><button id=remove>Remove</button></div>`
+    $('#remove').onclick = () => edit('remove')
+    if (title) $('#ease').value = c.Ease
+    else {
+        $('#split').onclick = () => edit('split', {
+            At: frames('at')
+        })
+        for (const [id, d] of [
+                ['left', -1],
+                ['right', 1]
+            ]) $('#' + id).onclick = () => {
+            const Index = index;
+            edit('move', {
+                Index,
+                To: index + d
+            })
+        }
+    }
+    $('#apply').onclick = () => {
+        const Frames = frames('length'),
+            Start = track === 'Video' ? 0 : frames('start')
+        const pose = d => ({
+            X: val(d + 'X'),
+            Y: val(d + 'Y'),
+            Scale: val(d + 'Scale'),
+            Opacity: val(d + 'Opacity')
+        })
+        if (title) edit('motion', {
+            Title: {
+                Text: $('#text').value,
+                Frames,
+                Start,
+                Ease: $('#ease').value,
+                From: pose('From'),
+                To: pose('To')
+            }
+        })
+        else edit('set', {
+            Clip: {
+                ...c,
+                Frames,
+                Start,
+                In: frames('in'),
+                Gain: val('gain') / 100,
+                Fade: frames('fade')
+            }
+        })
+    }
+}
+task(home)
+</script></html>
