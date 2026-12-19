@@ -36,3 +36,9 @@ Use ~/Projects/RayCut by default, or deliberately choose a library with RAYCUT_R
 - The comparison uses the previous master c03b2f0 and the new editor on the same flower footage. See evidence/before-desktop.png, after-desktop.png, before-phone.png, after-phone.png and tools-{desktop,phone}.png. The source is MDN's CC0 flower.mp4, cut into three four-second variations with an added synthetic tone.
 - Run python tests/layout.py /path/to/flower.mp4 after building. It starts ./raycut with a fresh HOME and a test RAYCUT_ROOT, creates a project, imports the clips and WAV, adds a lower third, renders and plays the preview, then restarts the app for touch testing. It checks both desktop right-click and phone Clip tools, split, undo, trim, export and reopening a CLI edit. The phone pass also imports an additional audio file. Both exports measured 1280×720, 275 frames, 11.000 seconds at 25 fps with 48 kHz AAC. The desktop pass checks keyboard undo and reordering.
 - Chromium at 1440×940 and touch emulation at 390×844. Additional ribbon and page overflow checks at 320×620, 360×740, 768×1024 and 844×390. No physical phone, other browser, SolDrive sync, Anchor, Raygent or remote sharing verified. The configured root was a local test directory only.
+
+## Manual source updates
+
+The canonical GitHub default branch is the trust boundary. The self-contained install.sh is embedded in managed builds and shared by first install and manual update. No release channel, automatic checks, Sol integration or elevation. See README for prerequisites and inspection instructions.
+
+Run sh tests/update.sh from a clean committed checkout as a non-root Linux user. The test pipes the installer from a local file into sh, substitutes a fixture only at the Git transport boundary, compiles real binaries and checks current, different, offline, interrupted and broken-build paths. It also checks unsupported installs and compares project, media, history and settings bytes.

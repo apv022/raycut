@@ -4,9 +4,42 @@ A small Linux video editor for a person and a terminal agent working on the same
 
 ![RayCut editing an animated lower third](evidence/after-desktop.png)
 
+## Install from source on Linux
+
+RayCut is standalone. The installer and manual updater trust the current default branch of [apv022/raycut](https://github.com/apv022/raycut) over HTTPS. This is a moving source branch without signed release verification. A change to that branch can change the code you run. There are no prebuilt downloads or automatic update checks.
+
+Use a regular user account with a physical, writable home directory and a trusted PATH of absolute directories. Install Git with HTTPS support, curl, Go 1.23 or newer, /bin/sh, GNU coreutils, flock (util-linux), FFmpeg and ffprobe. Linux procfs must be mounted. For rendering, FFmpeg needs libx264, AAC, drawtext, fontconfig and a Sans font. For the editor use a modern browser with H.264/AAC playback. The CLI works without a browser.
+
+First install, from Bash with pipeline failure reporting enabled:
+
+```bash
+set -o pipefail
+curl -fsSL https://raw.githubusercontent.com/apv022/raycut/refs/heads/master/install.sh | sh
+export PATH="$HOME/.local/bin:$PATH"
+raycut --version
+raycut
+```
+
+To review the installer first, run these from an empty directory instead of piping to sh. Review the fetched script before running the last command. The script fetches the current default branch independently, so the source can advance after review.
+
+```sh
+curl -fsSL https://raw.githubusercontent.com/apv022/raycut/refs/heads/master/install.sh -o install.sh
+less install.sh
+sh install.sh
+```
+
+The installer creates ~/.local/bin/raycut and leaves shell profiles alone. It refuses to replace any existing entry. If another raycut is on PATH, use the absolute path below. Continue to update distro packages with their package manager and custom builds with their original build process.
+
+```sh
+"$HOME/.local/bin/raycut" update --check
+"$HOME/.local/bin/raycut" update
+```
+
+Both commands print the full installed and fetched commit IDs. The check fetches Git metadata and source objects without building or replacing the binary. Update reuses the embedded installer, fetches the canonical HEAD again, and skips an identical commit. A different HEAD is trusted even after a branch rewind. Git URL rewrites, local checkout state, custom refs, hooks and Go toolchain downloads are disabled for this path. Build and version checks happen in a temporary directory beside the executable. The final rename is atomic. A failure before that point leaves the old executable in place. Restart a running editor to use the new binary. Updates never open your project library, change configuration or require sudo.
+
 ## First cut
 
-Use Go 1.23+ to build. Install FFmpeg and ffprobe on PATH with libx264, AAC, drawtext, fontconfig and a working Sans font. Use a browser with H.264/AAC playback.
+Run the installed raycut command. For a separate unmanaged development build from an existing checkout, use the following commands.
 
 ```sh
 CGO_ENABLED=0 go build -trimpath -o raycut .

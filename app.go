@@ -237,6 +237,17 @@ func main() {
 		}
 	}()
 	a := os.Args[1:]
+	if len(a) == 1 && a[0] == "--version" {
+		fmt.Println("raycut", sourceCommit)
+		return
+	}
+	if len(a) > 0 && a[0] == "update" && (len(a) == 1 || strings.HasPrefix(a[1], "-")) {
+		if err := update(a[1:]); err != nil {
+			fmt.Fprintln(os.Stderr, "raycut:", err)
+			os.Exit(1)
+		}
+		return
+	}
 	home, e := os.UserHomeDir()
 	must(e)
 	root = os.Getenv("RAYCUT_ROOT")
