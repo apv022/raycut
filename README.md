@@ -62,25 +62,42 @@ Press **?** for every shortcut. Space plays or pauses, arrows step frames, S spl
 
 If a project's media file is missing, for example because a synced folder hasn't finished downloading, the editor names the file, shows where RayCut expects it (media/…), and offers **Relink…** to choose a copy. Rendering refuses until every clip it uses is present.
 
-## Folders and commands
+## Projects and folders
 
-```sh
-./raycut create Sunrise
-./raycut list
-./raycut "$HOME/Projects/RayCut/Sunrise" open
-./raycut "$HOME/Projects/RayCut/Sunrise" rename "First light"
-./raycut --root "$HOME/Films" create Draft
-./raycut --root "$HOME/Films" Draft inspect
-./raycut --root "$HOME/Films" serve
-./raycut ./example serve
-./raycut ./example inspect
-./raycut ./example preview
-./raycut ./example export
+The Projects page lists **Active** and **Done** videos, recent ones first, with search. **Mark done** takes a finished video off the active list without moving or deleting anything; **Restore to Active** brings it back. The state lives in the project folder (scratch/state.json), so it travels with the folder. Projects from earlier builds have no such file and count as Active.
+
+**Settings → Default project folder** picks where new projects are created, with a folder picker that can also make folders. The choice is saved in ~/.config/raycut/config.json and survives restarts. Changing it moves nothing: projects in earlier default folders stay where they are and stay listed. **Open folder…** opens a project that lives anywhere else in place, for example one you moved by hand, and remembers it. The picker stays inside your home folder and your project folders.
+
+Each video is one self-contained folder:
+
+```
+My Video/
+  project.json    the editable cut (RayCut keeps it valid)
+  VIDEO.md        brief, decisions, latest revision and preview, next step
+  script/         drafts
+  research/       sources and claim checks
+  assets/         graphics and references
+  media/          hash-named copies of imported clips and audio; originals stay untouched
+  exports/        previews and final renders
+  revisions/      separate cuts, made by agents or by hand
+  scratch/        undo history, Done state, temporary files
+  .gitignore      keeps media/, exports/ and scratch/ out of Git
 ```
 
-With no selection the root is ~/Projects/RayCut. Set RAYCUT_ROOT for a different local library, including a locally available SolDrive folder. The --root flag overrides that setting. Explicit project paths still work independently. To open an existing project anywhere in place, pass its explicit folder and serve. This limits the browser to that one project. The open command returns JSON and marks the project recent. Inspect reads without marking. Recent is a set of shortcuts, not a chronological log. Remove from recent clears only scratch/recent. Rename changes the display name only. Invalid project folders are omitted from the list. Inspect the explicit path to diagnose problems.
+New projects get all of it. Existing projects are never given new folders or migrated; RayCut uses what is there. Paths inside project.json are relative, so a project keeps working after a move.
 
-Each folder holds project.json, media/ (hash-named copies), exports/ (previews and final movies) and scratch/ (history and temporary files). Keep scratch/ for undo. No automatic cleanup. Edit and render commands return JSON with Revision and absolute Output for movies. The revision hashes the canonical document including its parent snapshot, independent of clock and location. Movie filenames include the revision prefix and a unique suffix. Binary output may differ across fonts and encoder builds. [Agent commands](AGENTS.md) cover the edit schema.
+```sh
+raycut create Sunrise                         # in the default project folder
+raycut list
+raycut config                                 # where projects go and why
+raycut config root ~/SolDrive/RayCut          # same as Settings → Default project folder
+raycut ~/SolDrive/RayCut/Sunrise open
+raycut ~/SolDrive/RayCut/Sunrise done         # or active
+raycut --root ~/Films create Draft            # one-off folder for this command
+raycut ./example serve                        # serve only this project
+```
+
+The default folder is chosen in this order: --root, then RAYCUT_ROOT, then the saved setting, then ~/Projects/RayCut. Commands return JSON. Edit and render commands return the Revision and the absolute Output of movies. The revision hashes the canonical document including its parent snapshot, independent of clock and location. [Agent commands](AGENTS.md) cover the edit schema.
 
 ## Project format
 

@@ -9,6 +9,7 @@ const work = t.home('editor')
 const src = t.media(join(work, 'source media'))
 const HOME = join(work, 'home')
 const env = { HOME, RAYCUT_ROOT: join(HOME, 'Videos', 'RayCut') }
+const PROJECT = join(env.RAYCUT_ROOT, 'Trip one')
 let srv = await t.serve(env)
 const b = await t.browser()
 const shots = process.env.SHOTS || join(work, 'shots')
@@ -32,7 +33,7 @@ try {
     t.ok(rejected?.bad && (await t.status(pg)).startsWith('Drop refused'), 'audio dropped on a video track is visibly rejected')
     await t.dropFiles(pg, [join(src, 'tone.wav')], '.lane[data-track=a1] .body', .3)
     await t.idle(pg)
-    let r = await t.state(pg, 'Trip one')
+    let r = await t.state(pg, PROJECT)
     const v1 = r.Project.Tracks.find(x => x.ID === 'v1'),
         a1 = r.Project.Tracks.find(x => x.ID === 'a1')
     t.ok(v1.Clips.length === 1 && v1.Clips[0].Start === 0 && v1.Clips[0].Frames === 100, 'video drop imported and placed at 0 on Video 1 in one step')
@@ -41,7 +42,7 @@ try {
     // drop into the media bin
     await t.dropFiles(pg, [join(src, 'pattern two.mp4'), join(src, 'still.png')], '#media')
     await t.idle(pg)
-    r = await t.state(pg, 'Trip one')
+    r = await t.state(pg, PROJECT)
     t.ok(r.Project.Assets.length === 4 && r.Project.Tracks.every(x => x.Clips.length === 1), 'bin drop imports without placing')
 
     // add a second video track and drag the bin asset onto it
@@ -60,7 +61,7 @@ try {
         for (const type of ['dragenter', 'dragover', 'drop']) tgt.dispatchEvent(new DragEvent(type, { bubbles: true, cancelable: true, clientX: lane.left + 40, clientY: y, dataTransfer: dt }))
     })
     await t.idle(pg)
-    r = await t.state(pg, 'Trip one')
+    r = await t.state(pg, PROJECT)
     t.ok(r.Project.Tracks[1].Clips.length === 1 && r.Project.Tracks[1].Clips[0].Asset === 3, 'photo dragged from the media bin onto Video 2')
 
     // real mouse drag: move the Video 1 clip onto Video 2, after the photo
@@ -71,7 +72,7 @@ try {
     let clip = await t.box(pg, '[data-clip=v1][data-i="0"]')
     await t.mouseDrag(pg, { x: clip.x + clip.width / 2, y: clip.y + clip.height / 2 }, { x: v2clip.x + v2clip.width + clip.width / 2 + 20, y: lane2.y + lane2.height / 2 })
     await t.idle(pg)
-    r = await t.state(pg, 'Trip one')
+    r = await t.state(pg, PROJECT)
     const moved = r.Project.Tracks[1].Clips.find(c => c.Asset === before.Asset)
     t.ok(moved && r.Project.Tracks[0].Clips.length === 0 && moved.Start >= r.Project.Tracks[1].Clips[0].Frames, `mouse drag moved the clip to Video 2 at frame ${moved?.Start}`)
     await pg.screenshot({ path: join(shots, 'moved.png') })
@@ -83,14 +84,14 @@ try {
     await t.idle(pg)
     const st = await t.status(pg)
     t.ok(st.startsWith('Drop refused'), 'dragging the silent photo onto an audio track is refused: ' + st)
-    const unchanged = await t.state(pg, 'Trip one')
+    const unchanged = await t.state(pg, PROJECT)
     t.ok(unchanged.Revision === r.Revision, 'refused drag saved nothing')
 
     // trim the right edge of the photo shorter by dragging it
     clip = await t.box(pg, '[data-clip=v2][data-i="0"]')
     await t.mouseDrag(pg, { x: clip.x + clip.width - 3, y: clip.y + clip.height / 2 }, { x: clip.x + clip.width * .6, y: clip.y + clip.height / 2 })
     await t.idle(pg)
-    r = await t.state(pg, 'Trip one')
+    r = await t.state(pg, PROJECT)
     const trimmed = r.Project.Tracks[1].Clips[0]
     t.ok(trimmed.Frames < 125 && trimmed.Frames > 50, `right-edge drag trimmed the photo to ${trimmed.Frames} frames`)
     const afterTrim = r.Revision
@@ -100,7 +101,7 @@ try {
     const top = await t.box(pg, '.lane[data-track=v1]')
     await t.mouseDrag(pg, { x: grip.x + grip.width / 2, y: grip.y + grip.height / 2 }, { x: grip.x + grip.width / 2, y: top.y + 4 })
     await t.idle(pg)
-    r = await t.state(pg, 'Trip one')
+    r = await t.state(pg, PROJECT)
     t.ok(r.Project.Tracks.map(x => x.ID).join() === 'a1,v1,v2', 'dragging a track grip reorders tracks')
 
     // undo / redo from the keyboard, one drag = one step
@@ -108,7 +109,7 @@ try {
     await pg.keyboard.press('z')
     await pg.keyboard.up('Control')
     await t.idle(pg)
-    r = await t.state(pg, 'Trip one')
+    r = await t.state(pg, PROJECT)
     t.ok(r.Revision === afterTrim && r.Project.Tracks.map(x => x.ID).join() === 'v1,v2,a1', 'Ctrl Z undid the reorder in one step')
     await pg.keyboard.down('Control')
     await pg.keyboard.down('Shift')
@@ -116,7 +117,7 @@ try {
     await pg.keyboard.up('Shift')
     await pg.keyboard.up('Control')
     await t.idle(pg)
-    r = await t.state(pg, 'Trip one')
+    r = await t.state(pg, PROJECT)
     t.ok(r.Project.Tracks.map(x => x.ID).join() === 'a1,v1,v2', 'Ctrl Shift Z redid it')
     await pg.click('#undo')
     await t.idle(pg)
@@ -126,19 +127,19 @@ try {
     await t.idle(pg)
     await pg.keyboard.press('s')
     await t.idle(pg)
-    r = await t.state(pg, 'Trip one')
+    r = await t.state(pg, PROJECT)
     t.ok(r.Project.Tracks[1].Clips.length === 3, 'S split the selected clip at the playhead')
     // volume / mute
     await pg.keyboard.press('m')
     await t.idle(pg)
-    r = await t.state(pg, 'Trip one')
+    r = await t.state(pg, PROJECT)
     t.ok(r.Project.Tracks[1].Clips.some(c => c.Gain === 0), 'M muted the selected clip')
     await pg.click('#lower')
     await t.idle(pg)
     await pg.$eval('#text', e => e.value = 'Day one')
     await pg.click('#apply')
     await t.idle(pg)
-    r = await t.state(pg, 'Trip one')
+    r = await t.state(pg, PROJECT)
     t.ok(r.Project.Titles.length === 1 && r.Project.Titles[0].Text === 'Day one', 'lower third added and retitled')
     const saved = r.Revision
 
@@ -149,7 +150,7 @@ try {
     pg = await t.page(b, srv.url, { width: 1440, height: 1000 })
     await pg.click('[data-open]')
     await t.idle(pg)
-    r = await t.state(pg, 'Trip one')
+    r = await t.state(pg, PROJECT)
     t.ok(r.Revision === saved, 'the cut is the same after a restart and reopen')
     await pg.waitForFunction(() => [...document.images].every(i => i.complete), { timeout: 30000 })
     await t.sleep(2500)
@@ -171,14 +172,14 @@ try {
     pg = await t.page(b, srv.url, { width: 390, height: 844, touch: true })
     await pg.click('[data-open]')
     await t.idle(pg)
-    r = await t.state(pg, 'Trip one')
+    r = await t.state(pg, PROJECT)
     const rev0 = r.Revision
     clip = await t.box(pg, '[data-clip=v1][data-i="0"]').catch(() => null) || await t.box(pg, '[data-clip=v2][data-i="0"]')
     const which = await pg.evaluate(() => document.querySelector('[data-clip=v1]') ? 'v1' : 'v2')
     const from = { x: clip.x + clip.width - 20, y: clip.y + clip.height / 2 }
     await t.touchDrag(pg, from, { x: from.x - 120, y: from.y })
     await t.idle(pg)
-    r = await t.state(pg, 'Trip one')
+    r = await t.state(pg, PROJECT)
     t.ok(r.Revision === rev0, 'a quick swipe across a clip on touch scrolls and moves nothing')
     const startBefore = r.Project.Tracks.find(x => x.ID === which).Clips[0].Start
     await t.sleep(1200) // let the swipe's scroll settle
@@ -188,12 +189,12 @@ try {
     await t.touchDrag(pg, hold, { x: hold.x + 25, y: hold.y }, 600)
     await t.idle(pg)
     t.log('touch drag status:', await t.status(pg))
-    r = await t.state(pg, 'Trip one')
+    r = await t.state(pg, PROJECT)
     const startAfter = r.Project.Tracks.find(x => x.ID === which).Clips[0].Start
     t.ok(r.Revision !== rev0 && startAfter > startBefore, `press, hold and drag moved the clip on touch (${startBefore} → ${startAfter})`)
     await pg.click('#undo')
     await t.idle(pg)
-    r = await t.state(pg, 'Trip one')
+    r = await t.state(pg, PROJECT)
     t.ok(r.Revision === rev0, 'Undo works at phone width')
     await t.sleep(2000)
     await pg.screenshot({ path: join(shots, 'phone.png') })

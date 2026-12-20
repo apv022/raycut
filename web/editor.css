@@ -112,6 +112,7 @@ nav button:not(#export):hover,
 }
 
 #export,
+#new,
 .primary {
     background: var(--ui-accent);
     color: var(--ui-on-accent);
@@ -1225,4 +1226,82 @@ body.dragging * {
 
 #still:not([src]) {
     visibility: hidden
+}
+
+/* Project browser, settings and folder picker */
+.home .where code,
+#sheet code {
+    font-size: 12px;
+    word-break: break-all
+}
+
+.lists {
+    flex-wrap: wrap;
+    gap: 12px;
+    margin-top: 8px
+}
+
+[role=tablist] {
+    display: flex;
+    gap: 2px;
+    background: var(--ui-surface);
+    border-radius: 8px;
+    padding: 3px
+}
+
+[role=tab] {
+    background: transparent
+}
+
+[role=tab][aria-selected=true] {
+    background: var(--ui-surface-3);
+    font-weight: 650
+}
+
+[role=tab] small {
+    color: var(--ui-muted);
+    margin-left: 4px
+}
+
+#find {
+    flex: 1;
+    min-width: 160px
+}
+
+#plist article p {
+    word-break: break-all
+}
+
+#sheet .folders {
+    max-height: 50vh;
+    overflow: auto;
+    margin: 8px 0;
+    border: var(--line);
+    border-radius: 6px
+}
+
+#sheet .folders .row {
+    padding: 2px 4px
+}
+
+#sheet .dir {
+    flex: 1;
+    justify-content: flex-start;
+    background: transparent
+}
+
+#sheet .crumb {
+    flex: 1
+}
+
+#sheet .row {
+    gap: 8px
+}
+
+#sheet h3 {
+    margin: 4px 0
+}
+
+.library nav {
+    gap: 6px
 }

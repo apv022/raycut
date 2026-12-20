@@ -8,6 +8,12 @@ Verified on the cloud test machine with Go 1.27.5, FFmpeg 6.1 and headless Chrom
 - [ ] Simulated, not physical: desktop file drops are DragEvents carrying File objects made from the test media, because a headless browser has no file manager. Check a real drag from Dolphin or Files, a real phone and Firefox.
 - [ ] The app mark was drawn without the reference image (the cloud machine couldn't reach esotericarchives.com). Compare web/seal.svg with Agrippa's seal and correct it.
 
+# Projects and folders (December 2026)
+
+- [x] go test TestLibrary: new-project layout, default folder change keeps the earlier folder listed, Done/Active touch only scratch/state.json, a moved project is refused until opened in place, browsing outside home is refused, hosted browsing outside the workspace is refused.
+- [x] node tests/projects.mjs in headless Chromium with a fresh home folder whose path has a space: create a project and check every folder of the layout; Settings → Choose folder → Up twice (stops at home) → New folder SolDrive → New folder RayCut → Use this folder; config.json holds the new default and the old one; restart with no RAYCUT_ROOT and the default stuck; the earlier project is still listed and unmoved; a second project ("Evening, with spaces") lands in the new folder; search; Mark done hides it and writes scratch/state.json; Done tab; Restore to Active; move a project folder on disk, see it leave the list, reopen it with Open folder… with its cut and media intact; delete its media copy, see the missing-file banner and the export refusal name it, Relink… with the file chooser; restart, both projects listed; phone width fits.
+- [ ] Not tested: a real SolDrive folder that is still syncing, network filesystems, two RayCut processes on one library.
+
 # First Linux pass
 
 Verified on Debian 13 amd64 with Go 1.27.5, FFmpeg/ffprobe 7.1.5 and headless Chromium 156.0.8078.79 in a fresh temporary HOME. All inputs are synthetic. No user footage, credentials or live user machines were used in tests.

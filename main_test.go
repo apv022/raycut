@@ -29,7 +29,12 @@ func TestScopeAndHistory(t *testing.T) {
 	defer os.Chdir(cwd)
 	root = t.TempDir()
 	must(os.Chdir(root))
-	call := func(s string, c Command) Result { return action(s, "", c, "", nil).(Result) }
+	call := func(s string, c Command) Result {
+		if c.Op != "init" {
+			s = filepath.Join(root, s)
+		}
+		return action(s, "", c, "", nil).(Result)
+	}
 	init := Command{Op: "init"}
 	before := call("film", init)
 	if before.Error != "" {
@@ -40,7 +45,7 @@ func TestScopeAndHistory(t *testing.T) {
 			t.Fatal(s)
 		}
 	}
-	must(os.Symlink("film", "alias"))
+	must(os.Symlink(filepath.Join(root, "film"), filepath.Join(root, "alias")))
 	if call("alias", Command{Op: "inspect"}).Error == "" {
 		t.Fatal("followed symlink")
 	}
@@ -58,12 +63,18 @@ func TestScopeAndHistory(t *testing.T) {
 	if call("film", rename).Revision != after.Revision {
 		t.Fatal("nondeterministic")
 	}
-	must(os.Symlink("project.json", filepath.Join("film", "trap.mp4")))
-	if action("film", "", Command{Op: "import"}, "trap.mp4", nil).(Result).Error == "" {
+	must(os.Symlink(filepath.Join(root, "film", "project.json"), filepath.Join(root, "film", "trap.mp4")))
+	film := filepath.Join(root, "film")
+	if action(film, "", Command{Op: "import"}, "trap.mp4", nil).(Result).Error == "" {
 		t.Fatal("followed media link")
 	}
-	if action("film", "", Command{Op: "import"}, "../trap.mp4", nil).(Result).Error == "" {
+	if action(film, "", Command{Op: "import"}, "../trap.mp4", nil).(Result).Error == "" {
 		t.Fatal("escaped project")
+	}
+	// a project outside the library is refused to the browser until opened in place
+	other := t.TempDir()
+	if call(other, Command{Op: "inspect"}).Error == "" {
+		t.Fatal("opened a folder outside the library")
 	}
 }
 func TestTimeline(t *testing.T) {
@@ -136,8 +147,9 @@ func TestUndoRedo(t *testing.T) {
 	defer os.Chdir(cwd)
 	root = t.TempDir()
 	must(os.Chdir(root))
-	call := func(c Command) Result { return action("film", "", c, "", nil).(Result) }
-	a := call(Command{Op: "init"})
+	film := filepath.Join(root, "film")
+	call := func(c Command) Result { return action(film, "", c, "", nil).(Result) }
+	a := action("film", "", Command{Op: "init"}, "", nil).(Result)
 	b := call(Command{Op: "addtrack", Kind: "video"})
 	c := call(Command{Op: "rename", Name: "Two"})
 	if call(Command{Op: "undo"}).Revision != b.Revision || call(Command{Op: "undo"}).Revision != a.Revision {
@@ -153,13 +165,81 @@ func TestUndoRedo(t *testing.T) {
 		t.Fatal("redo after a new edit")
 	}
 	// a separate revision never changes the main cut
-	rv := action("film", "", Command{Op: "revise", Name: "agent try"}, "", nil).(Result)
+	rv := action(film, "", Command{Op: "revise", Name: "agent try"}, "", nil).(Result)
 	if rv.Error != "" {
 		t.Fatal(rv.Error)
 	}
-	ed := action("film", "agent try", Command{Op: "rename", Name: "Agent"}, "", nil).(Result)
+	ed := action(film, "agent try", Command{Op: "rename", Name: "Agent"}, "", nil).(Result)
 	main := call(Command{Op: "inspect"})
 	if ed.Error != "" || main.Project.Name != "Other" || ed.Project.Name != "Agent" {
 		t.Fatal(ed.Error, main.Project.Name)
 	}
+}
+
+func TestLibrary(t *testing.T) {
+	cwd, _ := os.Getwd()
+	defer os.Chdir(cwd)
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	t.Setenv("XDG_CONFIG_HOME", "")
+	cfg, hosted, single = Config{}, false, ""
+	root, rootSource = filepath.Join(home, "Projects", "RayCut"), "default"
+	makeRoot(root)
+	if r := action("Old one", "", Command{Op: "init"}, "", nil).(Result); r.Error != "" {
+		t.Fatal(r.Error)
+	}
+	old := filepath.Join(root, "Old one")
+	for _, f := range []string{"VIDEO.md", ".gitignore", "script", "research", "assets"} {
+		if _, e := os.Stat(filepath.Join(old, f)); e != nil {
+			t.Fatal("new project lacks", f)
+		}
+	}
+	// a new default folder keeps the earlier projects listed where they are
+	sol := filepath.Join(home, "SolDrive", "RayCut")
+	makeRoot(sol)
+	if l := action("", "", Command{Op: "setroot", Name: sol}, "", nil); l.(Listing).Root != sol {
+		t.Fatal(l)
+	}
+	loadConfig()
+	if cfg.Root != sol || len(cfg.Roots) != 1 {
+		t.Fatal(cfg)
+	}
+	action("New one", "", Command{Op: "init"}, "", nil)
+	l := action("", "", Command{Op: "list"}, "", nil).(Listing)
+	if len(l.Items) != 2 {
+		t.Fatal(l.Items)
+	}
+	// done and restore change only scratch/state.json
+	before, _ := os.ReadFile(filepath.Join(old, "project.json"))
+	if v := action(old, "", Command{Op: "done"}, "", nil).(Item); v.Status != "done" {
+		t.Fatal(v)
+	}
+	after, _ := os.ReadFile(filepath.Join(old, "project.json"))
+	if string(before) != string(after) {
+		t.Fatal("done changed the cut")
+	}
+	if v := action(old, "", Command{Op: "active"}, "", nil).(Item); v.Status != "active" {
+		t.Fatal(v)
+	}
+	// a project moved elsewhere opens in place once added
+	moved := filepath.Join(home, "Elsewhere", "With spaces")
+	makeRoot(filepath.Dir(moved))
+	must(os.Rename(old, moved))
+	if r := action(moved, "", Command{Op: "inspect"}, "", nil).(Result); r.Error == "" {
+		t.Fatal("opened before it was added")
+	}
+	action("", "", Command{Op: "addproject", Name: moved}, "", nil)
+	if r := action(moved, "", Command{Op: "inspect"}, "", nil).(Result); r.Error != "" {
+		t.Fatal(r.Error)
+	}
+	// browsing stays inside the allowed folders
+	if r := action("", "", Command{Op: "browse", Name: "/etc"}, "", nil); r.(Result).Error == "" {
+		t.Fatal("browsed outside home")
+	}
+	hosted = true
+	cfg.Workspaces = []string{sol}
+	if r := action("", "", Command{Op: "browse", Name: home}, "", nil); r.(Result).Error == "" {
+		t.Fatal("hosted browse left the workspace")
+	}
+	hosted = false
 }

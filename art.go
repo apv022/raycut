@@ -46,7 +46,7 @@ func art(w http.ResponseWriter, r *http.Request, s string) {
 			check(c.Frames <= 7500, "waveform limited to five minutes")
 			args = append(args, "-t", sec(c.Frames))
 		}
-		args = append(args, input(filepath.Join(root, s, "media", a.File), filepath.Ext(a.File))...)
+		args = append(args, input(filepath.Join(s, "media", a.File), filepath.Ext(a.File))...)
 		if wave {
 			args = append(args, "-filter_complex", "[0:a]aresample=8000,aformat=channel_layouts=mono,showwavespic=s=1200x54:colors=0x87e5c0:scale=sqrt")
 		}

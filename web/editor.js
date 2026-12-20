@@ -98,23 +98,58 @@ function clock(frame) {
 const seconds = n => (n / FPS).toFixed(n % FPS ? 2 : 0).replace(/(\.\d*?)0+$/, '$1').replace(/\.$/, '') + ' s'
 
 // ---------- project list ----------
+let tab = 'active',
+    search = ''
+const byPath = path => list.Items.find(v => v.Path === path)
+const placeNote = () => list.Hosted ? ` · folders on ${esc(list.Place || 'the host')}, not this device` : ''
+
 function projects() {
-    return list.Items.map((v, i) => `<div class="project row ${v.Folder===folder?'selected':''}"><button data-open="${i}">${svg('folder')}<span>${esc(v.Name)}</span></button>${v.Recent?`<button title="Remove from recent" aria-label="Remove from recent" data-hide="${i}">${svg('close')}</button>`:''}</div>`).join('') || '<p>No projects yet</p>'
+    const active = list.Items.filter(v => v.Status !== 'done')
+    return active.map(v => `<div class="project row ${v.Path===folder?'selected':''}"><button data-open="${esc(v.Path)}" title="${esc(v.Path)}">${svg('folder')}<span>${esc(v.Name)}</span></button>${v.Recent?`<button title="Remove from recent" aria-label="Remove ${esc(v.Name)} from recent" data-hide="${esc(v.Path)}">${svg('close')}</button>`:''}</div>`).join('') || '<p class=hint>No active projects</p>'
 }
 
 function connectProjects() {
-    all('[data-open]').forEach(b => b.onclick = () => task(() => openProject(list.Items[b.dataset.open].Folder)))
+    all('[data-open]').forEach(b => b.onclick = () => task(() => openProject(b.dataset.open)))
     all('[data-hide]').forEach(b => b.onclick = () => task(async () => {
-        const old = folder
-        try {
-            folder = list.Items[b.dataset.hide].Folder
-            await api('forget')
-        } finally {
-            folder = old
-        }
-        if (old) await update(await api('inspect'))
+        await withProject(b.dataset.hide, () => api('forget'))
+        if (folder) await update(await api('inspect'))
         else await home()
     }))
+    all('[data-status]').forEach(b => b.onclick = () => task(async () => {
+        const v = await withProject(b.dataset.path, () => api(b.dataset.status))
+        await home()
+        message(v.Status === 'done' ? `${v.Name} moved to Done. Nothing was moved or deleted.` : `${v.Name} is active again`)
+    }))
+}
+async function withProject(path, fn) {
+    const old = folder
+    folder = path
+    try {
+        return await fn()
+    } finally {
+        folder = old
+    }
+}
+
+function row(v) {
+    const done = v.Status === 'done'
+    return `<article class=row><div>${svg('folder')} <b>${esc(v.Name)}</b><p>${esc(v.Path)} · ${v.Exports.length} ${v.Exports.length===1?'render':'renders'}</p></div><button class="ui-button" data-open="${esc(v.Path)}">Open</button><button class="ui-button" data-status="${done?'active':'done'}" data-path="${esc(v.Path)}">${done?'Restore to Active':'Mark done'}</button>${v.Recent&&!done?`<button title="Remove from recent" aria-label="Remove ${esc(v.Name)} from recent" data-hide="${esc(v.Path)}">${svg('close')}</button>`:''}</article>`
+}
+
+function drawList() {
+    const q = search.toLowerCase()
+    const match = v => !q || v.Name.toLowerCase().includes(q) || v.Path.toLowerCase().includes(q)
+    const items = list.Items.filter(v => (v.Status === 'done') === (tab === 'done') && match(v))
+    let html
+    if (tab === 'done') html = items.map(row).join('') || `<p class=hint>${q?'No done projects match.':'Nothing here yet. Mark a finished video done to tidy the active list; its folder stays where it is.'}</p>`
+    else {
+        const recent = items.filter(v => v.Recent).slice(0, 8),
+            rest = items.filter(v => !recent.includes(v))
+        html = (recent.length ? '<h2>Recent</h2>' + recent.map(row).join('') : '') + (rest.length ? `<h2>${recent.length?'Other projects':'Projects'}</h2>` + rest.map(row).join('') : '') || `<p class=hint>${q?'No active projects match.':'No projects yet. Create one above.'}</p>`
+    }
+    $('#plist').innerHTML = html
+    for (const t of ['active', 'done']) $('#tab-' + t).setAttribute('aria-selected', t === tab)
+    connectProjects()
 }
 async function home() {
     list = await api('list')
@@ -125,14 +160,72 @@ async function home() {
     p = null
     document.body.className = 'library'
     document.title = 'Projects · RayCut'
-    nav.innerHTML = '<b>Projects</b>'
-    const groups = recent => list.Items.map((v, i) => v.Recent === recent ? `<article class=row><div>${svg('folder')} <b>${esc(v.Name)}</b><p>${esc(v.Path)} · ${v.Exports.length} renders</p></div><button class="ui-button" data-open=${i}>Open</button>${recent?`<button title="Remove from recent" aria-label="Remove from recent" data-hide=${i}>${svg('close')}</button>`:''}</article>` : '').join('')
-    main.innerHTML = `<div class="home ui-stack"><h1>Projects</h1><p>${esc(list.Root)}</p>${list.Single?'':`<form class=row><input required aria-label="Project name" placeholder="Project name" maxlength=90>${btn('new','New project','plus',primary)}</form>`}<h2>Recent</h2>${groups(true)||'<p>No recent projects</p>'}${groups(false)?'<h2>Other projects</h2>'+groups(false):''}</div>`
+    nav.innerHTML = '<b>Projects</b><span class=ui-spacer></span>' + (list.Single ? '' : btn('openFolder', 'Open folder…', 'folder') + btn('settings', 'Settings', 'settings'))
+    const count = st => list.Items.filter(v => (v.Status === 'done') === (st === 'done')).length
+    main.innerHTML = `<div class="home ui-stack"><h1>Projects</h1><p class=where>New projects go in <code>${esc(list.Root)}</code>${placeNote()}</p>${list.Single?'':`<form class=row><input required aria-label="Project name" placeholder="New project name" maxlength=90>${btn('new','New project','plus',primary)}</form>`}
+ <div class="row lists"><div role=tablist aria-label="Project lists"><button role=tab id=tab-active>Active <small>${count('active')}</small></button><button role=tab id=tab-done>Done <small>${count('done')}</small></button></div><input type=search id=find aria-label="Search projects" placeholder="Search projects" value="${esc(search)}"></div>
+ <section id=plist role=tabpanel></section></div>`
     if ($('form')) $('form').onsubmit = e => {
         e.preventDefault()
         task(() => openProject($('form input').value, 'init'))
     }
-    connectProjects()
+    $('#tab-active').onclick = () => (tab = 'active', drawList())
+    $('#tab-done').onclick = () => (tab = 'done', drawList())
+    $('#find').oninput = e => (search = e.target.value, drawList())
+    if ($('#settings')) $('#settings').onclick = settings
+    if ($('#openFolder')) $('#openFolder').onclick = () => picker('open')
+    drawList()
+}
+
+function settings() {
+    const overridden = list.RootSource === 'RAYCUT_ROOT' || list.RootSource === '--root'
+    dialog('Settings', `<h3>Default project folder</h3><p>New projects are created here. Changing it moves nothing: earlier projects stay where they are and stay listed.</p><p><code id=rootPath>${esc(list.Root)}</code></p>${list.Hosted?`<p class=hint>This is a folder on ${esc(list.Place||'the host')}, not on the device you are using.</p>`:''}${overridden?`<p class=hint>${esc(list.RootSource)} sets the folder for this run. A folder chosen here is saved and used when it isn't set.</p>`:''}<div class=row><button class=primary id=chooseRoot>Choose folder…</button></div>${list.Roots.length>1?`<p class=hint>Also listed: ${list.Roots.slice(1).map(esc).join(', ')}</p>`:''}`)
+    $('#chooseRoot').onclick = () => picker('root')
+}
+
+// picker browses folders on the machine running RayCut, within the allowed roots.
+async function picker(mode, path = '') {
+    let b
+    try {
+        b = await api('browse', {
+            Name: path
+        })
+    } catch (e) {
+        return message(e.message, 'error')
+    }
+    const title = mode === 'root' ? 'Choose the default project folder' : 'Open a project folder'
+    dialog(title, `<p class=hint>${b.Hosted?`Folders on ${esc(b.Place||'the host')}, not this device.`:'Folders on this computer.'}</p><div class=row><button id=up ${b.Parent?'':'disabled'}>↑ Up</button><code class=crumb>${esc(b.Path)}</code></div>
+ <div class=folders>${b.Folders.map(f=>`<div class=row><button class=dir data-dir="${esc(f.Path)}">${svg('folder')} ${esc(f.Name)}</button>${f.Project?(mode==='open'?`<button class=primary data-pick="${esc(f.Path)}">Open project</button>`:'<small>project</small>'):''}</div>`).join('')||'<p class=hint>No folders here.</p>'}</div>
+ <div class=row><button id=mkdir>New folder</button><span class=ui-spacer></span>${mode==='root'?`<button class=primary id=useHere>Use this folder</button>`:''}</div>`)
+    $('#up').onclick = () => picker(mode, b.Parent)
+    all('[data-dir]').forEach(x => x.onclick = () => picker(mode, x.dataset.dir))
+    all('[data-pick]').forEach(x => x.onclick = () => task(async () => {
+        await api('addproject', {
+            Name: x.dataset.pick
+        })
+        sheet.close()
+        await openProject(x.dataset.pick)
+    }))
+    $('#mkdir').onclick = async () => {
+        const name = prompt('New folder name')
+        if (!name) return
+        try {
+            const r = await withProject(b.Path, () => api('mkdir', {
+                Name: name
+            }))
+            picker(mode, r.Path)
+        } catch (e) {
+            message(e.message, 'error')
+        }
+    }
+    if ($('#useHere')) $('#useHere').onclick = () => task(async () => {
+        list = await api('setroot', {
+            Name: b.Path
+        })
+        sheet.close()
+        await home()
+        message('New projects now go in ' + list.Root)
+    })
 }
 async function openProject(s, op = 'open', revision = '') {
     const old = [folder, cut]
@@ -145,6 +238,7 @@ async function openProject(s, op = 'open', revision = '') {
         [folder, cut] = old
         throw e
     }
+    folder = result.Path
     sel = {
         track: '',
         index: 0
@@ -181,7 +275,7 @@ function topVisual(frame) {
     for (const t of p.Tracks) {
         if (t.Kind !== 'video' || t.Mute) continue
         const i = t.Clips.findIndex(c => c.Start <= frame && frame < c.Start + c.Frames)
-        if (i >= 0) return [t.ID, i]
+        if (i >= 0) return missing.includes(t.Clips[i].Asset) ? null : [t.ID, i]
     }
     return null
 }
@@ -228,7 +322,7 @@ function menu(id, label, entries) {
 }
 
 function media() {
-    return p.Assets.map((a, i) => `<div class="asset ${missing.includes(i)?'missing':''}" draggable=true data-asset=${i} title="Drag onto a track">${visual(a)?`<img alt="" loading="lazy" draggable=false src="${esc(art('Assets',i))}">`:'<span class=note>♫</span>'}<div><b>${esc(a.Name)}</b><small>${missing.includes(i)?'Missing':a.Kind==='photo'?'Photo':seconds(a.Frames)}</small></div><div class=row><button data-add=${i} aria-label="Add ${esc(a.Name)} at the playhead">＋ Add</button></div></div>`).join('') || '<p class=hint>Drop video, photos or audio here, or use Import.</p>'
+    return p.Assets.map((a, i) => `<div class="asset ${missing.includes(i)?'missing':''}" draggable=true data-asset=${i} title="Drag onto a track">${visual(a)&&!missing.includes(i)?`<img alt="" loading="lazy" draggable=false src="${esc(art('Assets',i))}">`:'<span class=note>♫</span>'}<div><b>${esc(a.Name)}</b><small>${missing.includes(i)?'Missing':a.Kind==='photo'?'Photo':seconds(a.Frames)}</small></div><div class=row><button data-add=${i} aria-label="Add ${esc(a.Name)} at the playhead">＋ Add</button></div></div>`).join('') || '<p class=hint>Drop video, photos or audio here, or use Import.</p>'
 }
 
 async function update(r) {
@@ -239,7 +333,7 @@ async function update(r) {
     missing = r.Missing || []
     document.title = p.Name + ' · RayCut'
     list = await api('list')
-    item = list.Items.find(i => i.Folder === folder)
+    item = byPath(folder)
     if (!item) throw Error('Project unavailable. Reload.')
     const revisions = await api('revisions')
     if (!preview) {

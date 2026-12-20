@@ -20,18 +20,8 @@ var resources embed.FS
 
 //go:embed index.html
 var page []byte
-var root, single string
-
-type Item struct {
-	Folder, Name, Path string
-	Recent             bool
-	Exports            []string
-}
-type Listing struct {
-	Root   string
-	Items  []Item
-	Single string
-}
+var root, single, place string
+var hosted bool
 
 func folder(s string) bool {
 	return s != "" && s != "." && s != ".." && filepath.Base(s) == s && len(s) <= 200
@@ -41,10 +31,14 @@ func dir(s string) {
 	must(e)
 	check(fi.IsDir(), "need a real directory, no symlinks: "+s)
 }
-func enter(s string) {
-	check(folder(s) && (single == "" || s == single), "invalid project folder")
-	dir(s)
-	must(os.Chdir(s))
+
+// enter makes the project at the absolute path the working directory.
+func enter(path string) {
+	path = clean(path)
+	physical(path)
+	allowed(path)
+	dir(path)
+	must(os.Chdir(path))
 	for _, x := range []string{"media", "exports", "scratch"} {
 		dir(x)
 	}
@@ -52,62 +46,43 @@ func enter(s string) {
 
 var movie = regexp.MustCompile(`^exports/(preview|export)-[0-9a-f]{12}-render[0-9]+\.mp4$`)
 
-func item(s string) (v Item) {
-	defer func() {
-		if recover() != nil {
-			v = Item{}
-		}
-		os.Chdir(root)
-	}()
-	enter(s)
-	var p Project
-	p, _ = decodeProject(read("project.json"))
-	p.validate()
-	_, e := os.Lstat("scratch/recent")
-	v = Item{s, p.Name, filepath.Join(root, s), e == nil, []string{}}
-	entries, _ := os.ReadDir("exports")
-	for _, x := range entries {
-		if x.Type().IsRegular() && movie.MatchString("exports/"+x.Name()) {
-			v.Exports = append(v.Exports, x.Name())
-		}
-	}
-	return
-}
-
 // All changes to the process working directory, including movie reads, hold mutex.
 // Child processes inherit only the chosen project as their working directory.
 func action(s, cut string, c Command, name string, r io.Reader) (out any) {
 	mutex.Lock()
 	defer mutex.Unlock()
-	defer os.Chdir(root)
+	defer os.Chdir("/")
 	defer func() {
 		if v := recover(); v != nil {
 			out = Result{Error: fmt.Sprint(v)}
 		}
 	}()
-	if c.Op == "list" {
-		l := Listing{root, []Item{}, single}
-		dirs, e := os.ReadDir(".")
-		must(e)
-		for _, x := range dirs {
-			if x.IsDir() && (single == "" || single == x.Name()) {
-				if v := item(x.Name()); v.Name != "" {
-					l.Items = append(l.Items, v)
-				}
-			}
-		}
-		return l
-	}
-	if c.Op == "init" {
+	switch c.Op {
+	case "list":
+		return listing()
+	case "browse":
+		return browse(c.Name)
+	case "setroot":
+		setRoot(c.Name)
+		return listing()
+	case "mkdir":
+		return browse(makeFolder(s, c.Name))
+	case "addproject":
+		addProject(c.Name)
+		return listing()
+	case "init":
 		check(single == "" && folder(s) && len(strings.TrimSpace(s)) > 0 && len(s) <= 100, "choose a new folder name, 1–100 bytes")
-		must(os.Mkdir(s, 0700))
-		for _, x := range []string{"media", "exports", "scratch"} {
-			must(os.Mkdir(filepath.Join(s, x), 0700))
-		}
+		makeRoot(root)
+		path := filepath.Join(root, s)
+		must(os.Mkdir(path, 0700))
+		must(os.Chdir(path))
+		layout(s)
 		c.Name = s
+		s = path
 	}
 	enter(s)
-	if c.Op == "forget" {
+	switch c.Op {
+	case "forget":
 		regular("project.json")
 		if _, e := os.Lstat("scratch/recent"); e == nil {
 			regular("scratch/recent")
@@ -116,29 +91,31 @@ func action(s, cut string, c Command, name string, r io.Reader) (out any) {
 			must(os.Remove("scratch/recent"))
 		}
 		return struct{}{}
-	}
-	if c.Op == "revisions" {
+	case "done", "active":
+		setStatus(c.Op)
+		return item(s)
+	case "revisions":
 		return cuts()
-	}
-	if c.Op == "open" {
+	case "open":
 		c.Op = "inspect"
 		c.Name = "open"
 	}
 	res := run(c, cut, name, r)
 	if res.Error == "" && (c.Op == "init" || c.Op == "inspect" && c.Name == "open") {
-		if _, e := os.Lstat("scratch/recent"); os.IsNotExist(e) {
-			save("scratch/recent", []byte("raycut recent\n"))
-		}
+		save("scratch/recent", []byte("raycut recent\n")) // its time orders the recent list
 	}
 	if res.Output != "" {
-		res.Output = filepath.Join(root, s, res.Output)
+		res.Output = filepath.Join(s, res.Output)
+	}
+	if res.Error == "" {
+		res.Path = s
 	}
 	return res
 }
 func sendMovie(w http.ResponseWriter, r *http.Request, s, path string) {
 	mutex.Lock()
 	defer mutex.Unlock()
-	defer os.Chdir(root)
+	defer os.Chdir("/")
 	enter(s)
 	check(movie.MatchString(path), "invalid output")
 	regular(path)
@@ -242,9 +219,10 @@ func makeRoot(path string) {
 }
 
 const usage = `raycut [--root DIR] [--cut REVISION] COMMAND
-  create NAME | list | serve
+  create NAME | list | serve | config [root FOLDER]
   PROJECT init | open | inspect | validate | rename NAME | import FILE | relink ASSET FILE
-          edit JSON | undo | redo | preview | export | revisions | revise NAME | promote NAME | serve`
+          edit JSON | undo | redo | preview | export | revisions | revise NAME | promote NAME
+          done | active | serve`
 
 func main() {
 	defer func() {
@@ -271,22 +249,42 @@ func main() {
 	}
 	home, e := os.UserHomeDir()
 	must(e)
-	root = os.Getenv("RAYCUT_ROOT")
-	if root == "" {
-		root = filepath.Join(home, "Projects", "RayCut")
+	loadConfig()
+	root, rootSource = filepath.Join(home, "Projects", "RayCut"), "default"
+	if cfg.Root != "" {
+		root, rootSource = cfg.Root, "settings"
+	}
+	if v := os.Getenv("RAYCUT_ROOT"); v != "" {
+		root, rootSource = v, "RAYCUT_ROOT"
 	}
 	explicit, cut := false, ""
 	for len(a) > 1 && (a[0] == "--root" || a[0] == "--cut") {
 		if a[0] == "--root" {
-			explicit, root = true, a[1]
+			explicit, root, rootSource = true, a[1], "--root"
 		} else {
 			cut = a[1]
 			cutFile(cut)
 		}
 		a = a[2:]
 	}
+	root, e = filepath.Abs(root)
+	must(e)
+	check(root != "/", "choose a dedicated workspace folder")
 	if len(a) == 0 {
 		a = []string{"serve"}
+	}
+	cli = a[0] != "serve" && (len(a) < 2 || a[1] != "serve")
+	if a[0] == "config" {
+		if len(a) == 3 && a[1] == "root" {
+			path, e := filepath.Abs(a[2])
+			must(e)
+			makeRoot(path)
+			setRoot(path)
+		} else {
+			check(len(a) == 1, "raycut config [root FOLDER]")
+		}
+		os.Stdout.Write(encode(map[string]any{"File": configPath(), "Config": cfg, "Root": root, "RootSource": rootSource}))
+		return
 	}
 	s := ""
 	if a[0] == "create" {
@@ -295,37 +293,28 @@ func main() {
 		a = []string{"init"}
 	} else if a[0] != "serve" && a[0] != "list" {
 		check(len(a) >= 2, usage)
-		if explicit {
-			check(folder(a[0]), "project must be a child name")
-			s = a[0]
-		} else {
-			path, e := filepath.Abs(a[0])
-			must(e)
-			root = filepath.Dir(path)
-			s = filepath.Base(path)
+		path := a[0]
+		if explicit && folder(path) {
+			path = filepath.Join(root, path)
 		}
+		path, e = filepath.Abs(path)
+		must(e)
+		s = path
 		a = a[1:]
 		if a[0] == "serve" {
 			single = s
-		}
-	}
-
-	root, e = filepath.Abs(root)
-	must(e)
-	check(root != "/" || single != "", "choose a dedicated workspace folder")
-	if s == "" || a[0] == "init" {
-		makeRoot(root)
-	}
-	dir(root)
-	real, e := filepath.EvalSymlinks(root)
-	must(e)
-	check(real == root, "use physical root path: "+real)
-	if a[0] == "serve" {
-		must(os.Chdir(root))
-		if single != "" {
 			enter(single)
 			regular("project.json")
-			must(os.Chdir(root))
+		} else if a[0] == "init" {
+			check(cli, "init is a CLI command")
+			root, s = filepath.Dir(path), filepath.Base(path)
+		}
+	}
+	if a[0] == "serve" {
+		if single == "" {
+			makeRoot(root)
+			dir(root)
+			physical(root)
 		}
 		serve()
 		return
@@ -337,7 +326,7 @@ func main() {
 	case "edit":
 		check(len(a) == 2, "edit needs JSON")
 		decode([]byte(a[1]), &c)
-		check(!slices.Contains([]string{"list", "init", "import", "relink", "undo", "redo", "revise", "promote"}, c.Op), "use the standalone command")
+		check(!slices.Contains([]string{"list", "init", "import", "relink", "undo", "redo", "revise", "promote", "done", "active"}, c.Op), "use the standalone command")
 	case "rename", "revise", "promote":
 		check(len(a) == 2, "provide a name")
 		c.Name = a[1]
@@ -360,7 +349,10 @@ func main() {
 	default:
 		check(len(a) == 1, usage)
 	}
-	must(os.Chdir(root))
+	if c.Op == "init" || c.Op == "list" {
+		makeRoot(root)
+		physical(root)
+	}
 	out := action(s, cut, c, name, src)
 	os.Stdout.Write(encode(out))
 	if v, ok := out.(Result); ok && v.Error != "" {
