@@ -493,13 +493,19 @@ async function update(r) {
 }
 
 // ---------- timeline drawing ----------
+// Markup carries computed styles in data-style and they are applied through the CSSOM, because
+// the Content-Security-Policy (RayCut's and Sol's) forbids inline style attributes.
+function styled(root) {
+    for (const el of root.querySelectorAll('[data-style]')) el.style.cssText = el.dataset.style
+}
+
 function draw() {
     const sc = $('#tracks')
     const width = Math.min(100000, Math.max(440, sc.clientWidth - (mobile() ? 66 : 132)) * zoom)
     px = width / span
     const step = Math.max(1, Math.ceil(78 / px / FPS)) * FPS
     let ticks = ''
-    for (let n = 0; n < span; n += step) ticks += `<small style="left:${px*n}px">${clock(n).slice(0,5)}</small>`
+    for (let n = 0; n < span; n += step) ticks += `<small data-style="left:${px*n}px">${clock(n).slice(0,5)}</small>`
     const ends = []
     const titles = p.Titles.map((c, i) => {
         let lane = ends.findIndex(e => e <= c.Start)
@@ -509,7 +515,8 @@ function draw() {
     }).join('')
     const head = t => `<b><button class=grip data-grip="${t.ID}" aria-label="Reorder ${esc(t.Name)}: drag, or Alt Shift arrow keys" title="Drag to reorder">⠿</button><span>${esc(t.Name)}</span><button class=mute data-mute="${t.ID}" aria-pressed=${t.Mute} aria-label="${t.Mute?'Unmute':'Mute'} ${esc(t.Name)}" title="${t.Kind==='video'?'Hide and mute':'Mute'}">${t.Mute?'◌':'●'}</button><button class=tmenu data-ui-menu="tm-${t.ID}" aria-label="${esc(t.Name)} options">${svg('more')}</button></b>${menu('tm-'+t.ID,t.Name,[['up','Move track up'],['down','Move track down'],['mute',t.Mute?'Unmute track':(t.Kind==='video'?'Hide and mute track':'Mute track')],['name','Rename track'],['drop','Remove empty track']])}`
     const rows = p.Tracks.map(t => `<div class="lane ${t.Kind==='video'?'Video':'Music'} ${t.Mute?'muted':''}" data-track="${t.ID}" data-kind="${t.Kind}">${head(t)}<div class=body>${t.Clips.map((c,k)=>clipButton(t.ID,k,c,0)).join('')||'<small>Drop clips here</small>'}</div></div>`).join('')
-    sc.innerHTML = `<div class=roll style="--width:${width}px"><div class="lane scale"><b>Time</b><div id=ruler>${ticks}</div></div><div class="lane Titles" data-track=Titles style="height:calc(${Math.max(1,ends.length)} * var(--lane))"><b><span>Titles</span></b><div class=body>${titles||'<small>Use Title or Lower third</small>'}</div></div>${rows}<div id=needle></div><div id=ghost hidden><span></span></div><div id=slot hidden></div></div>`
+    sc.innerHTML = `<div class=roll data-style="--width:${width}px"><div class="lane scale"><b>Time</b><div id=ruler>${ticks}</div></div><div class="lane Titles" data-track=Titles data-style="height:calc(${Math.max(1,ends.length)} * var(--lane))"><b><span>Titles</span></b><div class=body>${titles||'<small>Use Title or Lower third</small>'}</div></div>${rows}<div id=needle></div><div id=ghost hidden><span></span></div><div id=slot hidden></div></div>`
+    styled(sc)
     sc.scrollLeft = scrollX
     sc.onscroll = () => scrollX = sc.scrollLeft
     const ruler = $('#ruler')
@@ -582,8 +589,8 @@ function clipButton(track, i, c, lane) {
     const title = track === 'Titles'
     const name = title ? c.Text : p.Assets[c.Asset].Name
     const gone = !title && missing.includes(c.Asset)
-    const pic = title || gone ? '' : `<i style="background-image:url('${esc(art(track,i))}')"></i>`
-    return `<button data-clip="${track}" data-i="${i}" class="${gone?'gone':''}" style="left:${px*c.Start}px;width:${Math.max(6,px*c.Frames)}px;top:calc(${lane} * var(--lane) + 3px)" title="${esc(name)} · ${seconds(c.Frames)}${gone?' · missing':''}"><span>${esc(name)} · ${seconds(c.Frames)}</span>${pic}<em class="edge l" data-edge=l></em><em class="edge r" data-edge=r></em></button>`
+    const pic = title || gone ? '' : `<i data-style="background-image:url('${esc(art(track,i))}')"></i>`
+    return `<button data-clip="${track}" data-i="${i}" class="${gone?'gone':''}" data-style="left:${px*c.Start}px;width:${Math.max(6,px*c.Frames)}px;top:calc(${lane} * var(--lane) + 3px)" title="${esc(name)} · ${seconds(c.Frames)}${gone?' · missing':''}"><span>${esc(name)} · ${seconds(c.Frames)}</span>${pic}<em class="edge l" data-edge=l></em><em class="edge r" data-edge=r></em></button>`
 }
 
 function select(track, index) {

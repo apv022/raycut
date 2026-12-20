@@ -130,7 +130,51 @@ func sendMovie(w http.ResponseWriter, r *http.Request, s, path string) {
 	w.Header().Set("Content-Type", "video/mp4")
 	http.ServeContent(w, r, path, info.ModTime(), f)
 }
-func handler(host string) http.HandlerFunc {
+
+// gate decides who may use the editor. Standalone, that is a page on the one loopback origin
+// RayCut printed. Sol-hosted, it is a request the Sol daemon forwarded for one of my own
+// devices (Sol-Self), from an assigned app origin, optionally limited to listed devices.
+type gate struct {
+	sol     bool
+	hosts   map[string]bool
+	origins map[string]bool
+	devices map[string]bool
+}
+
+func (g gate) check(r *http.Request) string {
+	if !g.hosts[r.Host] {
+		return "wrong host"
+	}
+	if g.sol {
+		h := r.Header
+		if h.Get("Sol-Self") != "1" || h.Get("Sol-Person") == "" || h.Get("Sol-Device") == "" {
+			return "Sol did not vouch for this device as one of yours"
+		}
+		if h.Get("Sol-Agent") != "" {
+			return "agents use the raycut CLI, not the editor"
+		}
+		if len(g.devices) > 0 && !g.devices[h.Get("Sol-Device")] {
+			return "this device is not allowed to use RayCut here"
+		}
+	}
+	origin := r.Header.Get("Origin")
+	if origin != "" && !g.origins[origin] {
+		return "wrong origin"
+	}
+	switch r.Header.Get("Sec-Fetch-Site") {
+	case "", "same-origin", "none":
+	default:
+		if !(r.Method == "GET" && r.URL.Path == "/" && r.Header.Get("Sec-Fetch-Mode") == "navigate") {
+			return "cross-site request"
+		}
+	}
+	if r.Method != "GET" && r.Method != "HEAD" && (origin == "" || r.Header.Get("X-RayCut") != "1") {
+		return "same-origin POST required"
+	}
+	return ""
+}
+
+func handler(g gate) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		defer func() {
 			if v := recover(); v != nil {
@@ -138,14 +182,16 @@ func handler(host string) http.HandlerFunc {
 			}
 		}()
 		h := w.Header()
-		h.Set("Content-Security-Policy", "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; frame-ancestors 'none'; object-src 'none'; base-uri 'none'")
+		h.Set("Content-Security-Policy", "default-src 'self'; img-src 'self' data: blob:; media-src 'self' blob:; script-src 'self'; style-src 'self'; frame-ancestors 'none'; object-src 'none'; base-uri 'none'; form-action 'self'")
 		h.Set("X-Content-Type-Options", "nosniff")
 		h.Set("Cache-Control", "no-store")
+		h.Set("Referrer-Policy", "no-referrer")
 		h.Set("Cross-Origin-Resource-Policy", "same-origin")
-		origin := r.Header.Get("Origin")
-		site := r.Header.Get("Sec-Fetch-Site")
-		if r.Host != host || origin != "" && origin != "http://"+host || site != "" && site != "same-origin" && site != "none" {
-			http.Error(w, "local requests only", 403)
+		if why := g.check(r); why != "" {
+			if g.sol {
+				fmt.Fprintf(os.Stderr, "raycut: refused %s %s from device %q origin %q: %s\n", r.Method, r.URL.Path, r.Header.Get("Sol-Device"), r.Header.Get("Origin"), why)
+			}
+			http.Error(w, "forbidden: "+why, 403)
 			return
 		}
 		q := r.URL.Query()
@@ -173,10 +219,7 @@ func handler(host string) http.HandlerFunc {
 			sendMovie(w, r, s, q.Get("path"))
 			return
 		}
-		if r.Method != "POST" || origin != "http://"+host || r.Header.Get("X-RayCut") != "1" {
-			http.Error(w, "same-origin POST required", 403)
-			return
-		}
+		check(r.Method == "POST", "unknown endpoint")
 		var c Command
 		var src io.Reader
 		if r.URL.Path == "/upload" {
@@ -200,14 +243,20 @@ func handler(host string) http.HandlerFunc {
 		w.Write(encode(action(s, q.Get("cut"), c, q.Get("name"), src)))
 	}
 }
-func serve() {
-	l, e := net.Listen("tcp4", "127.0.0.1:0")
+
+func httpServer(g gate) *http.Server {
+	return &http.Server{Handler: handler(g), ReadHeaderTimeout: 5 * time.Second, IdleTimeout: 60 * time.Second, ReadTimeout: 10 * time.Minute}
+}
+
+// serve runs the standalone editor on IPv4 loopback, on port (0 picks a free one).
+func serve(port int) {
+	l, e := net.Listen("tcp4", fmt.Sprintf("127.0.0.1:%d", port))
 	must(e)
 	host := l.Addr().String()
 	fmt.Println("http://" + host)
-	server := http.Server{Handler: handler(host), ReadHeaderTimeout: 5 * time.Second, IdleTimeout: 60 * time.Second, ReadTimeout: 10 * time.Minute}
-	must(server.Serve(l))
+	must(httpServer(gate{hosts: map[string]bool{host: true}, origins: map[string]bool{"http://" + host: true}}).Serve(l))
 }
+
 func makeRoot(path string) {
 	if path == "/" {
 		return
@@ -222,7 +271,9 @@ func makeRoot(path string) {
 }
 
 const usage = `raycut [--root DIR] [--cut REVISION] COMMAND
-  create NAME | list | serve | config [root FOLDER] | skill
+  create NAME | list | config [root FOLDER] | skill
+  serve [--port N] | serve --sol [--origin URL]... [--device ID]... [--place NAME]
+  sol-origin HOST_DEVICE_ID [UI_PORT] | sol-app DIR
   PROJECT init | open | inspect | validate | rename NAME | import FILE | relink ASSET FILE
           edit JSON | undo | redo | preview | export | revisions | revise NAME | promote NAME
           done | active | serve`
@@ -281,6 +332,27 @@ func main() {
 		a = []string{"serve"}
 	}
 	cli = a[0] != "serve" && (len(a) < 2 || a[1] != "serve")
+	if len(a) > 1 && a[1] == "serve" && len(a) > 2 {
+		panic("PROJECT serve takes no options")
+	}
+	if a[0] == "sol-origin" {
+		check(len(a) == 2 || len(a) == 3, "sol-origin HOST_DEVICE_ID [UI_PORT]")
+		port := 7777
+		if len(a) == 3 {
+			port, e = strconv.Atoi(a[2])
+			must(e)
+		}
+		os.Stdout.Write(encode(map[string]string{"OnTheHost": fmt.Sprintf("http://%s.localhost:%d", solApp, port), "OnMyOtherDevices": pairedOrigin(a[1], port)}))
+		return
+	}
+	if a[0] == "sol-app" {
+		check(len(a) == 2, "sol-app DIR")
+		path, e := filepath.Abs(a[1])
+		must(e)
+		writeSolApp(path)
+		fmt.Println("Wrote", path, "- install it on this machine with: sol app install", path)
+		return
+	}
 	if a[0] == "config" {
 		if len(a) == 3 && a[1] == "root" {
 			path, e := filepath.Abs(a[2])
@@ -323,7 +395,18 @@ func main() {
 			dir(root)
 			physical(root)
 		}
-		serve()
+		if len(a) > 1 && a[1] == "--sol" {
+			serveSol(a[2:])
+			return
+		}
+		port := 0
+		if len(a) == 3 && a[1] == "--port" {
+			port, e = strconv.Atoi(a[2])
+			check(e == nil && port > 0 && port < 65536, "--port takes a port number")
+		} else {
+			check(len(a) == 1, "serve [--port N] | serve --sol [--origin URL]... [--device ID]... [--place NAME]")
+		}
+		serve(port)
 		return
 	}
 	c := Command{Op: a[0]}

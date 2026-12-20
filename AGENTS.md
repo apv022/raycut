@@ -20,11 +20,12 @@ cut, their media, or another revision.
 - model.go: project format (version 2 tracks; version 1 read and converted on save) and edit ops.
 - project.go: one locked transaction per command, history, undo/redo, revisions.
 - render.go: FFmpeg graph. art.go: thumbnails and waveforms. library.go: project list, config,
-  Active/Done, folder picker. app.go: HTTP server, access checks, CLI.
+  Active/Done, folder picker. app.go: HTTP server, access checks, CLI. sol.go: Sol-hosted mode.
 - Project folders are the user's. Never migrate them on launch or add folders to existing ones.
   Keep project.json backward compatible: new fields optional, old versions still open.
 - Standalone mode listens on 127.0.0.1 only and checks Host, Origin and Fetch Metadata. Don't
-  loosen that; remote access goes through the authenticated Sol-hosted mode.
+  loosen that; remote access goes through the authenticated Sol-hosted mode. The editor uses no
+  inline styles or scripts (Sol's CSP forbids them): put computed styles in data-style.
 
 Tests, all with synthetic media:
 
@@ -35,6 +36,9 @@ export CHROMIUM=/path/to/chromium PUPPETEER=/path/to/node_modules/puppeteer-core
 node tests/editor.mjs     # drag-and-drop editing, export, phone touch
 node tests/projects.mjs   # Active/Done, default folder, moved projects, missing media
 node tests/agents.mjs     # an agent revision opened in the editor
+# Sol-hosted mode: copy tests/sol/raycut_lab_test.go into a Sol checkout's internal/e2e, then
+RAYCUT_BIN=$PWD/raycut RAYCUT_MEDIA=/abs/clip.mp4 RAYCUT_BROWSER="node $PWD/tests/sol-browser.mjs" \
+  go test -tags raycut_lab ./internal/e2e -run TestRayCutHosted -count=1 -v   # run in the Sol checkout
 ```
 
 Desktop drops in these tests are synthetic DragEvents; say so when reporting results.

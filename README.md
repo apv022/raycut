@@ -99,6 +99,35 @@ raycut ./example serve                        # serve only this project
 
 The default folder is chosen in this order: --root, then RAYCUT_ROOT, then the saved setting, then ~/Projects/RayCut. Commands return JSON. Edit and render commands return the Revision and the absolute Output of movies. The revision hashes the canonical document including its parent snapshot, independent of clock and location. [Agent commands](AGENTS.md) cover the edit schema.
 
+## Open it from your other devices over Sol
+
+Standalone, RayCut serves only 127.0.0.1 on the machine it runs on (`raycut serve --port 8484` gives a stable local address). To edit the projects on one machine, say Homelab, from solarae or your phone, run it as a Sol app on Homelab. Sol carries the editor to your own devices over their authenticated device sessions, so there is no SSH tunnel, no public router port and nothing listening on the LAN. RayCut accepts only requests Sol vouches for as one of your own devices (Sol-Self), only from the app origins you assign, and, if you list them, only from chosen device IDs. Viewing, editing, uploads, thumbnails and renders all go through that check. Requests that skip Sol, come from a contact or an agent key, or carry another origin are refused.
+
+On Homelab:
+
+```sh
+raycut sol-app ~/raycut-sol-app          # app.json (paired_ui) and a run script for this binary
+sol app install ~/raycut-sol-app
+sol do sol.devices.list                  # device IDs
+raycut sol-origin HOMELAB_DEVICE_ID      # the origins: on Homelab, and on your other devices
+```
+
+Then add a Sol section to ~/.config/raycut/config.json on Homelab and restart the app (`sol app install` again does it):
+
+```json
+{
+  "Root": "/home/apv/SolDrive/RayCut",
+  "Workspaces": ["/home/apv/SolDrive/RayCut"],
+  "Sol": {
+    "Origins": ["http://raycut.localhost:7777", "http://raycut.<label>.paired-app.localhost:7777"],
+    "Devices": ["HOMELAB_DEVICE_ID", "SOLARAE_DEVICE_ID", "PHONE_DEVICE_ID"],
+    "Place": "Homelab"
+  }
+}
+```
+
+sol-origin assumes Sol's usual UI port 7777; pass the port as a second argument if a device uses another. Each device opens RayCut from its Sol Apps list (RayCut · Homelab), at the paired origin above. In the editor the project folders are labelled as folders on Homelab, and the folder picker only browses the Workspaces. Renders run on Homelab. Without a Sol section RayCut refuses to start in this mode rather than guess.
+
 ## Agents on the same cut
 
 Agents (Duet, Codex, Raygent or any terminal agent) work on the same project folders through the CLI. The project JSON is the source of truth; FFmpeg only inspects and renders. The [raycut-video skill](skills/raycut-video/SKILL.md) is the workflow: pick the project with `raycut list`, read VIDEO.md, `raycut PROJECT revise NAME` for a separate revision, edit it with `raycut --cut NAME PROJECT edit JSON`, `validate`, `preview`, and note the revision and preview in VIDEO.md. Edits carry the revision they were based on, so a change made meanwhile is refused instead of overwritten. In the editor the cut menu lists revisions; open one to review it and choose **Use as main cut** if you want it (the old main cut stays in undo). `raycut skill` prints the skill that matches the installed binary.

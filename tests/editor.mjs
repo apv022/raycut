@@ -166,6 +166,7 @@ try {
         a = info.streams.find(s => s.codec_type === 'audio')
     const length = Math.max(...r.Project.Tracks.flatMap(x => x.Clips.map(c => c.Start + c.Frames)), ...r.Project.Titles.map(x => x.Start + x.Frames))
     t.ok(v.width === 1280 && v.height === 720 && Math.abs(+v.nb_frames - length) <= 1 && a && +a.sample_rate === 48000, `ffprobe: ${v.width}x${v.height}, ${v.nb_frames} frames (cut is ${length}), AAC ${a?.sample_rate} Hz`)
+    t.ok(pg.csp.length === 0, 'no Content-Security-Policy violations on the desktop editor ' + pg.csp.join(' | '))
     await pg.close()
 
     // phone width with touch input
@@ -200,6 +201,7 @@ try {
     await pg.screenshot({ path: join(shots, 'phone.png') })
     const overflow = await pg.evaluate(() => document.documentElement.scrollWidth - innerWidth)
     t.ok(overflow <= 1, 'no sideways page overflow at 390 px')
+    t.ok(pg.csp.length === 0, 'no Content-Security-Policy violations at phone width')
     console.log('editor test passed; screenshots in', shots)
 } finally {
     await b.close()

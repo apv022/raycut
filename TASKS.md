@@ -8,6 +8,17 @@ Verified on the cloud test machine with Go 1.27.5, FFmpeg 6.1 and headless Chrom
 - [ ] Simulated, not physical: desktop file drops are DragEvents carrying File objects made from the test media, because a headless browser has no file manager. Check a real drag from Dolphin or Files, a real phone and Firefox.
 - [ ] The app mark was drawn without the reference image (the cloud machine couldn't reach esotericarchives.com). Compare web/seal.svg with Agrippa's seal and correct it.
 
+# Sol-hosted mode (December 2026)
+
+Lab, not physical devices: tests/sol/raycut_lab_test.go runs inside a Sol checkout (apv022/sol at f7fced5, internal/e2e) with real Sol daemons in one process over Sol's fake Tor transport: Homelab (host), Laptop and Phone (same person) and Outsider (another person).
+
+- [x] raycut sol-app + Sol's own Host.Install put RayCut on Homelab; Sol started it on a unix socket. Sol's paired URL for Laptop matched raycut sol-origin exactly.
+- [x] Through Laptop's daemon: the editor page, list (Hosted, Place Homelab), an edit saved to Homelab's project.json, a 100-byte range of an export (206), a thumbnail. Homelab's own browser origin works.
+- [x] Refused: a wrong Origin from Laptop; Phone (a real paired device of the same person, left out of RayCut's device list) gets 403 for the page and the API; Outsider can't open it; a request on the socket without Sol's headers gets 403.
+- [x] Headless Chromium on Laptop's paired-app origin under Sol's stricter Content-Security-Policy: the project page says the folders are on Homelab, the project opens, a synthetic file drop imports and places a clip through Sol, Undo works, no CSP violations. The editor no longer uses inline style attributes; RayCut's own CSP now matches Sol's (style-src 'self').
+- [x] go test TestSolGate: Sol-Self, person, device, agent, origin, host and device-list rules.
+- [ ] Not tested: real devices on separate networks, a phone browser (Sol runs paired UIs only on a non-Android host; an Android client's browser path is Sol's to verify on hardware), Sol's sign-in gate on a real install, and UI ports other than the ones the lab chose.
+
 # Agents on the same cut (December 2026)
 
 - [x] node tests/agents.mjs: in a workspace with two videos, an agent follows the skill with the real CLI: list picks "Morning walk", reads VIDEO.md, inspect and ffprobe the media, revise "agent tighter intro" (a second revise with the same name is refused), trim and title with Revision checks (an edit with a stale Revision is refused), validate, preview (640 px MP4), update VIDEO.md. project.json is byte-identical afterwards. validate names a missing media file. raycut skill matches the repository file. In headless Chromium the cut menu offers the revision, the editor shows its title, 3 s clip and the same revision hash, the main cut is still unchanged, Use as main cut copies it in and Undo restores the old main cut byte for byte.

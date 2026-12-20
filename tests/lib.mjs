@@ -58,7 +58,11 @@ export async function browser() {
 export async function page(b, url, { width = 1440, height = 900, touch = false } = {}) {
     const pg = await b.newPage()
     await pg.setViewport({ width, height, hasTouch: touch, isMobile: touch, deviceScaleFactor: 1 })
-    pg.on('pageerror', e => console.log('pageerror', e.message)); pg.on('console', m => console.log('console', m.text()))
+    pg.csp = []
+    pg.on('pageerror', e => console.log('pageerror', e.message))
+    pg.on('console', m => {
+        if (/Content Security Policy|Refused to/.test(m.text())) pg.csp.push(m.text())
+    })
     pg.on('dialog', d => d.accept(pg.promptAnswer ?? undefined))
     await pg.goto(url)
     await idle(pg)

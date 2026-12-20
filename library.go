@@ -15,10 +15,11 @@ import (
 // default never moves a project. Paths in the browser are absolute and checked here.
 
 type Config struct {
-	Root       string   // default project folder for new projects
-	Roots      []string // earlier default folders, still listed
-	Projects   []string // projects opened in place from elsewhere
-	Workspaces []string `json:",omitempty"` // hosted mode: the only folders the browser may browse
+	Root       string     // default project folder for new projects
+	Roots      []string   // earlier default folders, still listed
+	Projects   []string   // projects opened in place from elsewhere
+	Workspaces []string   `json:",omitempty"` // hosted mode: the only folders the browser may browse
+	Sol        *SolConfig `json:",omitempty"` // Sol-hosted mode
 }
 
 type Item struct {

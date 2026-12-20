@@ -1,9 +1,11 @@
 package main
 
 import (
+	"net/http"
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"regexp"
 	"testing"
 )
 
@@ -18,10 +20,57 @@ func TestLocalOnly(t *testing.T) {
 		r.Header.Set("Origin", v.origin)
 		r.Header.Set("X-RayCut", "1")
 		w := httptest.NewRecorder()
-		handler("127.0.0.1:42")(w, r)
+		handler(gate{hosts: map[string]bool{"127.0.0.1:42": true}, origins: map[string]bool{"http://127.0.0.1:42": true}})(w, r)
 		if w.Code != v.code {
 			t.Fatal(w.Code)
 		}
+	}
+}
+func TestSolGate(t *testing.T) {
+	home := "http://raycut.localhost:7777"
+	paired := pairedOrigin("DEVICE", 7777)
+	g := gate{sol: true, hosts: map[string]bool{"peer": true, "raycut.localhost:7777": true}, origins: map[string]bool{home: true, paired: true}, devices: map[string]bool{}}
+	req := func(method, host, origin string, sol map[string]string) *http.Request {
+		r := httptest.NewRequest(method, "http://x/command", nil)
+		r.Host = host
+		if origin != "" {
+			r.Header.Set("Origin", origin)
+		}
+		r.Header.Set("X-RayCut", "1")
+		r.Header.Set("Sec-Fetch-Site", "same-origin")
+		for k, v := range sol {
+			r.Header.Set(k, v)
+		}
+		return r
+	}
+	me := map[string]string{"Sol-Self": "1", "Sol-Person": "P", "Sol-Device": "LAPTOP"}
+	for _, c := range []struct {
+		r    *http.Request
+		want bool
+	}{
+		{req("POST", "peer", paired, me), true},
+		{req("POST", "raycut.localhost:7777", home, me), true},
+		{req("GET", "peer", "", me), true},
+		{req("POST", "peer", paired, nil), false},                                                     // no Sol caller: not through Sol
+		{req("POST", "peer", paired, map[string]string{"Sol-Person": "P", "Sol-Device": "D"}), false}, // a contact, not one of mine
+		{req("POST", "peer", paired, map[string]string{"Sol-Self": "1", "Sol-Person": "P", "Sol-Device": "D", "Sol-Agent": "A"}), false},
+		{req("POST", "peer", "http://evil.localhost:7777", me), false},
+		{req("POST", "peer", "", me), false},
+		{req("POST", "127.0.0.1:7777", home, me), false},
+	} {
+		if got := g.check(c.r) == ""; got != c.want {
+			t.Fatalf("%s %s %s %v: got %v (%s)", c.r.Method, c.r.Host, c.r.Header.Get("Origin"), c.r.Header, got, g.check(c.r))
+		}
+	}
+	g.devices["LAPTOP"] = true
+	if g.check(req("POST", "peer", paired, map[string]string{"Sol-Self": "1", "Sol-Person": "P", "Sol-Device": "TABLET"})) == "" {
+		t.Fatal("accepted a device outside the list")
+	}
+	if g.check(req("POST", "peer", paired, me)) != "" {
+		t.Fatal("refused a listed device")
+	}
+	if !regexp.MustCompile(`^http://raycut\.[0-9a-f]{16}\.paired-app\.localhost:7777$`).MatchString(pairedOrigin("x", 7777)) {
+		t.Fatal(pairedOrigin("x", 7777))
 	}
 }
 func TestScopeAndHistory(t *testing.T) {
