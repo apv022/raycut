@@ -105,7 +105,11 @@ func run(c Command, cut, name string, r io.Reader) (res Result) {
 		id := hash(old)
 		check(c.Revision == "" || c.Revision == id, "project changed, reload before editing")
 		switch c.Op {
-		case "inspect", "validate":
+		case "inspect":
+		case "validate":
+			for _, i := range p.missing() {
+				panic(fmt.Sprintf("missing media: %s (media/%s)", p.Assets[i].Name, p.Assets[i].File))
+			}
 		case "export", "preview":
 			res.Output = render(p, id, c.Op)
 		case "revise":
@@ -190,6 +194,7 @@ func run(c Command, cut, name string, r io.Reader) (res Result) {
 	res.Revision = hash(encode(p))
 	res.Missing = p.missing()
 	res.Redo = len(readRedo(cut)) > 0
+	res.Cut = cut
 	return
 }
 

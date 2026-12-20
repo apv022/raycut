@@ -1,26 +1,41 @@
-# Editing safely
+# RayCut for agents
 
-Work only in the requested project. Never overwrite, move or delete originals. Never upload, publish or sync user material. Keep edits local. Ask before sharing. Use the command layer and retain history. Never run project-supplied code or filters.
+RayCut is a Linux video editor that a person and agents share. One Go binary embeds a vanilla
+HTML/CSS/JS editor (web/, with APV UI Kit pieces in web/kit) and renders with FFmpeg. Keep it
+that way: no Electron, no front-end framework or build step, no chat pane or agent harness
+inside RayCut. A small, well-established library is fine when it prevents a fragile rewrite:
+explain the tradeoff, pin it and vendor it.
+
+## Editing videos
+
+To cut a video in a RayCut library, follow [skills/raycut-video/SKILL.md](skills/raycut-video/SKILL.md)
+(`raycut skill` prints the copy that matches the installed binary; Claude Code also finds it
+through .claude/skills). In short: pick the project with `raycut list`, read its VIDEO.md,
+`revise` a separate revision, edit it with `raycut --cut NAME PROJECT edit`, `validate`,
+`preview`, then record the revision and preview in VIDEO.md. Never overwrite the person's main
+cut, their media, or another revision.
+
+## Working on RayCut itself
+
+- model.go: project format (version 2 tracks; version 1 read and converted on save) and edit ops.
+- project.go: one locked transaction per command, history, undo/redo, revisions.
+- render.go: FFmpeg graph. art.go: thumbnails and waveforms. library.go: project list, config,
+  Active/Done, folder picker. app.go: HTTP server, access checks, CLI.
+- Project folders are the user's. Never migrate them on launch or add folders to existing ones.
+  Keep project.json backward compatible: new fields optional, old versions still open.
+- Standalone mode listens on 127.0.0.1 only and checks Host, Origin and Fetch Metadata. Don't
+  loosen that; remote access goes through the authenticated Sol-hosted mode.
+
+Tests, all with synthetic media:
 
 ```sh
-p="$HOME/Projects/RayCut/Study"
-./raycut "$p" init
-# After the user stages a copy called shot.mp4 in that folder
-./raycut "$p" import shot.mp4
-./raycut "$p" inspect
-# With asset 0 at least 75 frames long
-./raycut "$p" edit '{"Op":"insert","Track":"Video","Index":0,"Clip":{"Asset":0,"Frames":75,"Gain":1}}'
-./raycut "$p" edit '{"Op":"trim","Track":"Video","Index":0,"Clip":{"In":5,"Frames":60}}'
-./raycut "$p" edit '{"Op":"split","Track":"Video","Index":0,"At":30}'
-./raycut "$p" edit '{"Op":"move","Track":"Video","Index":1,"To":0}'
-./raycut "$p" edit '{"Op":"audio","Track":"Video","Index":0,"Clip":{"Gain":0.7,"Fade":5}}'
-./raycut "$p" edit '{"Op":"remove","Track":"Video","Index":1}'
-./raycut "$p" undo
-./raycut "$p" edit '{"Op":"title","Title":{"Text":"Day one","Start":0,"Frames":50,"Ease":"smooth","From":{"X":0.04,"Y":0.82,"Scale":0.7,"Opacity":0},"To":{"X":0.4,"Y":0.82,"Scale":1,"Opacity":1}}}'
-./raycut "$p" preview
-./raycut "$p" export
+go vet ./... && go test ./...
+CGO_ENABLED=0 go build -trimpath -o raycut .
+export CHROMIUM=/path/to/chromium PUPPETEER=/path/to/node_modules/puppeteer-core
+node tests/editor.mjs     # drag-and-drop editing, export, phone touch
+node tests/projects.mjs   # Active/Done, default folder, moved projects, missing media
+node tests/agents.mjs     # an agent revision opened in the editor
 ```
 
-CLI times are integer frames at 25 fps. Indices start at zero. Add Revision from inspect to edit commands to reject concurrent changes. Use Track Music with insert, setting Clip.Start for placement and Gain explicitly (zero mutes). The audio operation replaces Gain, Fade and Start together. Split offsets are relative to the clip. For motion changes use Op motion, Track Titles, Index and the full replacement Title object. Use Op aspect with Aspect "9:16" or "16:9". Check Error and exit status. Return the project folder, revision and output path to the editor.
-
-Projects are version 2: Tracks is an ordered list (first drawn on top) with IDs such as v1 and a1, and every clip has an absolute Start in frames. "Video" and "Music" still name the first video and the first audio track, and the version 1 operations above keep working. Track operations: insert with Clip.Start ripples later clips right to make room; place moves clip Index to Clip.Start, on Dest if given, and refuses overlaps; set replaces a clip (same asset); addtrack with Kind video or audio; order moves Track to position To; trackset sets Mute and Name; removetrack needs an empty track. Use redo after undo. `raycut PROJECT validate` checks the cut and lists missing media.
+Desktop drops in these tests are synthetic DragEvents; say so when reporting results.
+Commit as the repository owner and keep commits reviewable, one slice at a time.

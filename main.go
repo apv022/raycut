@@ -28,6 +28,7 @@ type Result struct {
 	Missing  []int
 	Redo     bool
 	Path     string
+	Cut      string
 }
 
 var mutex sync.Mutex

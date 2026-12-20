@@ -20,6 +20,9 @@ var resources embed.FS
 
 //go:embed index.html
 var page []byte
+
+//go:embed skills/raycut-video/SKILL.md
+var skill []byte
 var root, single, place string
 var hosted bool
 
@@ -219,7 +222,7 @@ func makeRoot(path string) {
 }
 
 const usage = `raycut [--root DIR] [--cut REVISION] COMMAND
-  create NAME | list | serve | config [root FOLDER]
+  create NAME | list | serve | config [root FOLDER] | skill
   PROJECT init | open | inspect | validate | rename NAME | import FILE | relink ASSET FILE
           edit JSON | undo | redo | preview | export | revisions | revise NAME | promote NAME
           done | active | serve`
@@ -241,6 +244,10 @@ func main() {
 			fmt.Fprintln(os.Stderr, "raycut:", err)
 			os.Exit(1)
 		}
+		return
+	}
+	if len(a) == 1 && a[0] == "skill" {
+		os.Stdout.Write(skill) // the agent skill matching this build
 		return
 	}
 	if len(a) > 0 && (a[0] == "help" || a[0] == "--help" || a[0] == "-h") {

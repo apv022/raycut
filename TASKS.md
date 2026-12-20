@@ -8,6 +8,11 @@ Verified on the cloud test machine with Go 1.27.5, FFmpeg 6.1 and headless Chrom
 - [ ] Simulated, not physical: desktop file drops are DragEvents carrying File objects made from the test media, because a headless browser has no file manager. Check a real drag from Dolphin or Files, a real phone and Firefox.
 - [ ] The app mark was drawn without the reference image (the cloud machine couldn't reach esotericarchives.com). Compare web/seal.svg with Agrippa's seal and correct it.
 
+# Agents on the same cut (December 2026)
+
+- [x] node tests/agents.mjs: in a workspace with two videos, an agent follows the skill with the real CLI: list picks "Morning walk", reads VIDEO.md, inspect and ffprobe the media, revise "agent tighter intro" (a second revise with the same name is refused), trim and title with Revision checks (an edit with a stale Revision is refused), validate, preview (640 px MP4), update VIDEO.md. project.json is byte-identical afterwards. validate names a missing media file. raycut skill matches the repository file. In headless Chromium the cut menu offers the revision, the editor shows its title, 3 s clip and the same revision hash, the main cut is still unchanged, Use as main cut copies it in and Undo restores the old main cut byte for byte.
+- [ ] Not tested with a live Duet, Codex or Raygent session; the test plays the agent with the same commands.
+
 # Projects and folders (December 2026)
 
 - [x] go test TestLibrary: new-project layout, default folder change keeps the earlier folder listed, Done/Active touch only scratch/state.json, a moved project is refused until opened in place, browsing outside home is refused, hosted browsing outside the workspace is refused.

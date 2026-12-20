@@ -99,6 +99,10 @@ raycut ./example serve                        # serve only this project
 
 The default folder is chosen in this order: --root, then RAYCUT_ROOT, then the saved setting, then ~/Projects/RayCut. Commands return JSON. Edit and render commands return the Revision and the absolute Output of movies. The revision hashes the canonical document including its parent snapshot, independent of clock and location. [Agent commands](AGENTS.md) cover the edit schema.
 
+## Agents on the same cut
+
+Agents (Duet, Codex, Raygent or any terminal agent) work on the same project folders through the CLI. The project JSON is the source of truth; FFmpeg only inspects and renders. The [raycut-video skill](skills/raycut-video/SKILL.md) is the workflow: pick the project with `raycut list`, read VIDEO.md, `raycut PROJECT revise NAME` for a separate revision, edit it with `raycut --cut NAME PROJECT edit JSON`, `validate`, `preview`, and note the revision and preview in VIDEO.md. Edits carry the revision they were based on, so a change made meanwhile is refused instead of overwritten. In the editor the cut menu lists revisions; open one to review it and choose **Use as main cut** if you want it (the old main cut stays in undo). `raycut skill` prints the skill that matches the installed binary.
+
 ## Project format
 
 project.json is version 2: tracks in order (the first is drawn on top), clips with absolute start times in frames, titles and assets. Projects saved by earlier RayCut builds (version 1, one video sequence and one music list) open unchanged. They are converted in memory, and the file is rewritten as version 2 only when you save an edit; the original bytes stay in scratch/ beside the undo history.
