@@ -9,6 +9,8 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"slices"
+	"strconv"
 	"strings"
 	"time"
 )
@@ -59,7 +61,7 @@ func item(s string) (v Item) {
 	}()
 	enter(s)
 	var p Project
-	decode(read("project.json"), &p)
+	p, _ = decodeProject(read("project.json"))
 	p.validate()
 	_, e := os.Lstat("scratch/recent")
 	v = Item{s, p.Name, filepath.Join(root, s), e == nil, []string{}}
@@ -74,7 +76,7 @@ func item(s string) (v Item) {
 
 // All changes to the process working directory, including movie reads, hold mutex.
 // Child processes inherit only the chosen project as their working directory.
-func action(s string, c Command, name string, r io.Reader) (out any) {
+func action(s, cut string, c Command, name string, r io.Reader) (out any) {
 	mutex.Lock()
 	defer mutex.Unlock()
 	defer os.Chdir(root)
@@ -115,11 +117,14 @@ func action(s string, c Command, name string, r io.Reader) (out any) {
 		}
 		return struct{}{}
 	}
+	if c.Op == "revisions" {
+		return cuts()
+	}
 	if c.Op == "open" {
 		c.Op = "inspect"
 		c.Name = "open"
 	}
-	res := run(c, name, r)
+	res := run(c, cut, name, r)
 	if res.Error == "" && (c.Op == "init" || c.Op == "inspect" && c.Name == "open") {
 		if _, e := os.Lstat("scratch/recent"); os.IsNotExist(e) {
 			save("scratch/recent", []byte("raycut recent\n"))
@@ -196,17 +201,23 @@ func handler(host string) http.HandlerFunc {
 		var src io.Reader
 		if r.URL.Path == "/upload" {
 			c.Op = "import"
+			if q.Get("op") == "relink" {
+				c.Op = "relink"
+				c.Index, _ = strconv.Atoi(q.Get("index"))
+			}
 			c.Revision = q.Get("rev")
+			c.Track = q.Get("track")
+			c.Clip.Start, _ = strconv.Atoi(q.Get("start"))
 			src = http.MaxBytesReader(w, r.Body, 1<<30)
 		} else {
 			check(r.URL.Path == "/command", "unknown endpoint")
 			b, e := io.ReadAll(http.MaxBytesReader(w, r.Body, 65536))
 			must(e)
 			decode(b, &c)
-			check(c.Op != "import", "use upload")
+			check(c.Op != "import" && c.Op != "relink", "use upload")
 		}
 		h.Set("Content-Type", "application/json")
-		w.Write(encode(action(s, c, q.Get("name"), src)))
+		w.Write(encode(action(s, q.Get("cut"), c, q.Get("name"), src)))
 	}
 }
 func serve() {
@@ -229,6 +240,12 @@ func makeRoot(path string) {
 	}
 	dir(path)
 }
+
+const usage = `raycut [--root DIR] [--cut REVISION] COMMAND
+  create NAME | list | serve
+  PROJECT init | open | inspect | validate | rename NAME | import FILE | relink ASSET FILE
+          edit JSON | undo | redo | preview | export | revisions | revise NAME | promote NAME | serve`
+
 func main() {
 	defer func() {
 		if v := recover(); v != nil {
@@ -248,16 +265,24 @@ func main() {
 		}
 		return
 	}
+	if len(a) > 0 && (a[0] == "help" || a[0] == "--help" || a[0] == "-h") {
+		fmt.Println(usage)
+		return
+	}
 	home, e := os.UserHomeDir()
 	must(e)
 	root = os.Getenv("RAYCUT_ROOT")
 	if root == "" {
 		root = filepath.Join(home, "Projects", "RayCut")
 	}
-	explicit := len(a) > 0 && a[0] == "--root"
-	if explicit {
-		check(len(a) > 1, "--root needs a folder")
-		root = a[1]
+	explicit, cut := false, ""
+	for len(a) > 1 && (a[0] == "--root" || a[0] == "--cut") {
+		if a[0] == "--root" {
+			explicit, root = true, a[1]
+		} else {
+			cut = a[1]
+			cutFile(cut)
+		}
 		a = a[2:]
 	}
 	if len(a) == 0 {
@@ -269,7 +294,7 @@ func main() {
 		s = a[1]
 		a = []string{"init"}
 	} else if a[0] != "serve" && a[0] != "list" {
-		check(len(a) >= 2, "raycut [--root DIR] create NAME | list | serve | PROJECT init|open|inspect|rename NAME|import NAME|edit JSON|undo|preview|export|serve")
+		check(len(a) >= 2, usage)
 		if explicit {
 			check(folder(a[0]), "project must be a child name")
 			s = a[0]
@@ -295,8 +320,8 @@ func main() {
 	real, e := filepath.EvalSymlinks(root)
 	must(e)
 	check(real == root, "use physical root path: "+real)
-	must(os.Chdir(root))
 	if a[0] == "serve" {
+		must(os.Chdir(root))
 		if single != "" {
 			enter(single)
 			regular("project.json")
@@ -307,17 +332,36 @@ func main() {
 	}
 	c := Command{Op: a[0]}
 	name := ""
+	var src io.Reader
 	switch c.Op {
 	case "edit":
 		check(len(a) == 2, "edit needs JSON")
 		decode([]byte(a[1]), &c)
-		check(c.Op != "list" && c.Op != "init" && c.Op != "import", "use standalone command")
-	case "import", "rename":
+		check(!slices.Contains([]string{"list", "init", "import", "relink", "undo", "redo", "revise", "promote"}, c.Op), "use the standalone command")
+	case "rename", "revise", "promote":
 		check(len(a) == 2, "provide a name")
-		name = a[1]
-		c.Name = name
+		c.Name = a[1]
+	case "import", "relink":
+		if c.Op == "relink" {
+			check(len(a) == 3, "relink ASSET FILE")
+			c.Index, e = strconv.Atoi(a[1])
+			must(e)
+			a = a[1:]
+		}
+		check(len(a) == 2, "provide a file")
+		// The CLI reads the named file wherever it is; RayCut copies it into media/.
+		f, e := os.Open(a[1])
+		must(e)
+		defer f.Close()
+		info, e := f.Stat()
+		must(e)
+		check(info.Mode().IsRegular(), "expected a regular file: "+a[1])
+		name, src = filepath.Base(a[1]), f
+	default:
+		check(len(a) == 1, usage)
 	}
-	out := action(s, c, name, nil)
+	must(os.Chdir(root))
+	out := action(s, cut, c, name, src)
 	os.Stdout.Write(encode(out))
 	if v, ok := out.(Result); ok && v.Error != "" {
 		os.Exit(1)

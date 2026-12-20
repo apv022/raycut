@@ -62,9 +62,17 @@ func probe(file, ext string) Asset {
 	}
 	return a
 }
-func sec(n int) string { return fmt.Sprintf("%.2f", float64(n)/25) }
+func sec(n int) string { return fmt.Sprintf("%.2f", float64(n)/fps) }
+
+// render composites the tracks bottom to top (the first track covers the rest), mixes the
+// audio of every unmuted clip and draws the titles over the picture.
 func render(p Project, id, op string) string {
-	check(len(p.Video) > 0, "add a video or photo first")
+	total := p.Length()
+	check(total > 0, "add a clip or title first")
+	if miss := p.missing(); len(miss) > 0 {
+		a := p.Assets[miss[0]]
+		panic(fmt.Sprintf("missing media: %s (media/%s). Relink it, or wait for the folder to finish syncing", a.Name, a.File))
+	}
 	w, h := 1280, 720
 	if op == "preview" {
 		w, h = 640, 360
@@ -75,44 +83,45 @@ func render(p Project, id, op string) string {
 	args := []string{"-v", "error", "-nostdin", "-filter_complex_threads", "2"}
 	var graph []string
 	add := func(s string, a ...any) { graph = append(graph, fmt.Sprintf(s, a...)) }
-	mix := "[base]"
-	concat := ""
-	total := 0
-	seen := map[string]bool{}
-	for j, c := range append(slicesCopy(p.Video), p.Music...) {
-		a := p.Assets[c.Asset]
-		file := "media/" + a.File
-		if !seen[file] {
-			verify(file)
-			seen[file] = true
+	add("color=c=black:s=%dx%d:r=25:d=%s,format=yuv420p[pic]", w, h, sec(total))
+	add("anullsrc=r=48000:cl=stereo,atrim=end_sample=%d[quiet]", total*1920)
+	last, mix, n, seen := "[pic]", "[quiet]", 0, map[string]bool{}
+	for ti := len(p.Tracks) - 1; ti >= 0; ti-- {
+		t := p.Tracks[ti]
+		for _, c := range t.Clips {
+			a := p.Assets[c.Asset]
+			if t.Mute { // a muted video track is hidden and silent
+				continue
+			}
+			file := "media/" + a.File
+			if !seen[file] {
+				verify(file)
+				seen[file] = true
+			}
+			if a.Kind == "photo" {
+				args = append(args, "-loop", "1", "-framerate", "25")
+			} else {
+				args = append(args, "-ss", sec(c.In))
+			}
+			args = append(args, "-t", sec(c.Frames))
+			args = append(args, input(file, filepath.Ext(file))...)
+			if t.Kind == "video" {
+				add("[%d:v]fps=25,scale=%d:%d:force_original_aspect_ratio=decrease:force_divisible_by=2,pad=%d:%d:(ow-iw)/2:(oh-ih)/2,setsar=1,format=yuv420p,tpad=stop_mode=clone:stop_duration=%s,trim=end_frame=%d,setpts=PTS-STARTPTS+%d/(25*TB)[v%d]", n, w, h, w, h, sec(c.Frames), c.Frames, c.Start, n)
+				add("%s[v%d]overlay=eof_action=pass:repeatlast=0[o%d]", last, n, n)
+				last = fmt.Sprintf("[o%d]", n)
+			}
+			if a.Audio && c.Gain > 0 {
+				fx := ""
+				if c.Fade > 0 {
+					fx = fmt.Sprintf(",afade=t=in:d=%s,afade=t=out:st=%s:d=%s", sec(c.Fade), sec(c.Frames-c.Fade), sec(c.Fade))
+				}
+				add("[%d:a]aresample=48000,aformat=channel_layouts=stereo,apad,atrim=end_sample=%d,asetpts=N/SR/TB,volume=%f%s,adelay=%d:all=1[a%d]", n, c.Frames*1920, c.Gain, fx, c.Start*40, n)
+				mix += fmt.Sprintf("[a%d]", n)
+			}
+			n++
 		}
-		if a.Kind == "photo" {
-			args = append(args, "-loop", "1", "-framerate", "25")
-		} else {
-			args = append(args, "-ss", sec(c.In))
-		}
-		args = append(args, "-t", sec(c.Frames))
-		args = append(args, input(file, filepath.Ext(file))...)
-		if j < len(p.Video) {
-			total += c.Frames
-			concat += fmt.Sprintf("[v%d][a%d]", j, j)
-			add("[%d:v]fps=25,scale=%d:%d:force_original_aspect_ratio=decrease:force_divisible_by=2,pad=%d:%d:(ow-iw)/2:(oh-ih)/2,setsar=1,format=yuv420p,tpad=stop_mode=clone:stop_duration=%s,trim=end_frame=%d,setpts=N/(25*TB)[v%d]", j, w, h, w, h, sec(c.Frames), c.Frames, j)
-		} else {
-			mix += fmt.Sprintf("[a%d]", j)
-		}
-		src := "anullsrc=r=48000:cl=stereo,"
-		if a.Audio {
-			src = fmt.Sprintf("[%d:a]aresample=48000,aformat=channel_layouts=stereo,", j)
-		}
-		fx := ""
-		if c.Fade > 0 {
-			fx = fmt.Sprintf(",afade=t=in:d=%s,afade=t=out:st=%s:d=%s", sec(c.Fade), sec(c.Frames-c.Fade), sec(c.Fade))
-		}
-		add("%sapad,atrim=end_sample=%d,asetpts=N/SR/TB,volume=%f%s,adelay=%d:all=1[a%d]", src, c.Frames*1920, c.Gain, fx, c.Start*40, j)
 	}
-	add("%sconcat=n=%d:v=1:a=1[cut][base]", concat, len(p.Video))
-	add("%samix=inputs=%d:duration=first:normalize=0[sound]", mix, len(p.Music)+1)
-	last := "[cut]"
+	add("%samix=inputs=%d:duration=first:normalize=0[sound]", mix, strings.Count(mix, "["))
 	for i, t := range p.Titles {
 		f, e := os.CreateTemp("scratch", "text")
 		must(e)
@@ -134,7 +143,7 @@ func render(p Project, id, op string) string {
 	must(e)
 	tmp.Close()
 	defer os.Remove(tmp.Name())
-	args = append(args, "-filter_complex", strings.Join(graph, ";"), "-map", last, "-map", "[sound]", "-r", "25", "-c:v", "libx264", "-threads", "3", "-preset", "veryfast", "-crf", "19", "-c:a", "aac", "-movflags", "+faststart", "-t", sec(total), "-y", tmp.Name())
+	args = append(args, "-filter_complex", strings.Join(graph, ";"), "-map", last, "-map", "[sound]", "-r", "25", "-c:v", "libx264", "-threads", "3", "-preset", "veryfast", "-crf", "19", "-pix_fmt", "yuv420p", "-c:a", "aac", "-movflags", "+faststart", "-t", sec(total), "-y", tmp.Name())
 	tool("ffmpeg", args...)
 	a := probe(tmp.Name(), ".mp4")
 	check(a.Audio && a.Kind == "video" && a.Frames >= total-1 && a.Frames <= total+1, "render failed duration/audio verification")
@@ -142,4 +151,3 @@ func render(p Project, id, op string) string {
 	must(os.Link(tmp.Name(), out))
 	return out
 }
-func slicesCopy(s []Clip) []Clip { return append([]Clip(nil), s...) }

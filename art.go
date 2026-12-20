@@ -12,22 +12,17 @@ import (
 var artLock sync.Mutex
 var images = map[string][]byte{}
 
-func source(s, track string, i int) (Asset, Clip) {
-	res := action(s, Command{Op: "inspect"}, "", nil).(Result)
+func source(s, cut, track string, i int) (Asset, Clip, string) {
+	res := action(s, cut, Command{Op: "inspect"}, "", nil).(Result)
 	check(res.Error == "", res.Error)
 	p := res.Project
 	if track == "Assets" {
 		check(i >= 0 && i < len(p.Assets), "unknown asset")
-		return p.Assets[i], Clip{}
+		return p.Assets[i], Clip{}, "video"
 	}
-	clips := p.Video
-	if track == "Music" {
-		clips = p.Music
-	} else {
-		check(track == "Video", "invalid track")
-	}
-	check(i >= 0 && i < len(clips), "unknown clip")
-	return p.Assets[clips[i].Asset], clips[i]
+	t := p.track(track)
+	check(i >= 0 && i < len(t.Clips), "unknown clip")
+	return p.Assets[t.Clips[i].Asset], t.Clips[i], t.Kind
 }
 func art(w http.ResponseWriter, r *http.Request, s string) {
 	q := r.URL.Query()
@@ -39,10 +34,9 @@ func art(w http.ResponseWriter, r *http.Request, s string) {
 	if r.Context().Err() != nil {
 		return
 	}
-	a, c := source(s, track, i)
-	wave := track == "Music"
-	check(wave || a.Kind != "audio", "choose a visual")
-	key := a.File + ":" + track + ":" + sec(c.In) + ":" + sec(c.Frames)
+	a, c, kind := source(s, q.Get("cut"), track, i)
+	wave := kind == "audio" || a.Kind == "audio"
+	key := a.File + ":" + kind + ":" + sec(c.In) + ":" + sec(c.Frames)
 	if images[key] == nil {
 		args := []string{"-nostdin", "-v", "error", "-threads", "1"}
 		if c.In > 0 && a.Kind != "photo" {

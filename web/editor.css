@@ -465,7 +465,7 @@ label>select {
 #tracks {
     overflow: auto;
     flex: 1;
-    --label: 104px;
+    --label: 156px;
     scrollbar-color: #484b53 transparent
 }
 
@@ -479,12 +479,14 @@ label>select {
 .lane {
     display: flex;
     align-items: stretch;
-    --lane: clamp(56px, 8vh, 102px);
+    --lane: clamp(46px, 6.5vh, 84px);
     border-bottom: var(--line);
     background: #151619
 }
 
 .lane>b {
+    min-width: 0;
+    overflow: hidden;
     position: sticky;
     left: 0;
     z-index: 3;
@@ -506,12 +508,18 @@ label>select {
     border-radius: 4px
 }
 
-.lane>div {
+.lane>.body,
+#ruler {
     width: var(--width);
     position: relative
 }
 
-.lane small {
+.lane[data-kind] {
+    height: var(--lane)
+}
+
+.lane .body>small,
+#ruler small {
     position: absolute;
     top: 50%;
     transform: translateY(-50%);
@@ -541,7 +549,7 @@ label>select {
 .Video {
     --tint: #96c7ff;
     --fill: #234364;
-    --lane: clamp(78px, 11vh, 138px)
+    --lane: clamp(58px, 8.5vh, 110px)
 }
 
 .Music {
@@ -552,11 +560,15 @@ label>select {
 .Titles {
     --tint: #d5b4ff;
     --fill: #47345f;
-    --lane: clamp(45px, 6vh, 76px)
+    --lane: clamp(38px, 5vh, 64px)
 }
 
-.lane button {
+.lane .body>button {
     position: absolute;
+    touch-action: pan-x pan-y;
+    user-select: none;
+    -webkit-user-select: none;
+    -webkit-touch-callout: none;
     display: flex;
     flex-direction: column;
     align-items: stretch;
@@ -572,7 +584,7 @@ label>select {
     text-align: left
 }
 
-.lane button span {
+.lane .body>button span {
     padding: 4px 9px;
     font-size: 12px;
     text-overflow: ellipsis;
@@ -580,19 +592,19 @@ label>select {
     font-weight: 560
 }
 
-.lane button i {
+.lane .body>button i {
     flex: 1;
     background-size: auto 100%;
     background-position: left center;
     opacity: .83
 }
 
-.Music button i {
+.Music .body>button i {
     background-size: 100% 100%;
     background-repeat: no-repeat
 }
 
-.lane button:is([aria-pressed=true], :hover) {
+.lane .body>button:is([aria-pressed=true], :hover) {
     outline: 2px solid var(--tint);
     outline-offset: -2px;
     filter: brightness(1.14)
@@ -785,6 +797,23 @@ kbd {
 
     #tracks {
         --label: 64px
+    }
+
+    #tracks {
+        --label: 92px
+    }
+
+    #tracks .lane>b :is(.grip, .mute) {
+        display: none
+    }
+
+    #tracks .lane>b>span {
+        font-size: 11px
+    }
+
+    #tracks .lane>b .tmenu {
+        min-width: 30px;
+        min-height: 30px
     }
 
     .lane>b {
@@ -1006,6 +1035,7 @@ kbd {
 @media(max-width:900px) {
 
     #undo span,
+    #redo span,
     #title svg {
         display: none
     }
@@ -1020,4 +1050,179 @@ kbd {
         font: 12px/18px var(--ui-font);
         color: var(--ui-accent)
     }
+}
+
+/* Multitrack timeline: track headers, drag handles, landing ghost */
+.lane>b {
+    padding-left: 6px;
+    gap: 4px
+}
+
+.lane>b>span {
+    flex: 1;
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap
+}
+
+.lane>b button {
+    background: transparent;
+    min-height: 26px;
+    min-width: 22px;
+    padding: 0 3px;
+    color: var(--ui-muted)
+}
+
+.lane>b button:hover {
+    background: var(--ui-surface-2);
+    color: inherit
+}
+
+.grip {
+    cursor: grab;
+    touch-action: none;
+    font-size: 15px
+}
+
+.mute[aria-pressed=true] {
+    color: #ffb27a
+}
+
+.lane.muted .body {
+    opacity: .45
+}
+
+.lane:not(.scale)>b:before {
+    flex: none
+}
+
+.edge {
+    position: absolute;
+    top: 0;
+    bottom: 0;
+    width: 9px;
+    cursor: ew-resize;
+    z-index: 1
+}
+
+.edge.l {
+    left: 0
+}
+
+.edge.r {
+    right: 0
+}
+
+.lane .body>button[aria-pressed=true] .edge {
+    background: color-mix(in srgb, var(--tint) 55%, transparent)
+}
+
+.lane .body>button.dragging {
+    opacity: .45
+}
+
+.lane .body>button.gone {
+    background: repeating-linear-gradient(45deg, #3a2323 0 8px, #2a1b1b 8px 16px);
+    border-color: #ff8b8b
+}
+
+body.dragging,
+body.dragging * {
+    cursor: grabbing !important
+}
+
+#ghost {
+    position: absolute;
+    z-index: 4;
+    pointer-events: none;
+    border: 2px dashed var(--ui-accent);
+    background: color-mix(in srgb, var(--ui-accent) 16%, transparent);
+    border-radius: 6px
+}
+
+#ghost.bad {
+    border-color: #ff8b8b;
+    background: rgba(255, 90, 90, .16)
+}
+
+#ghost span {
+    position: absolute;
+    left: 0;
+    top: -2px;
+    transform: translateY(-100%);
+    background: var(--ui-surface-3);
+    padding: 1px 6px;
+    border-radius: 4px;
+    font-size: 11px;
+    white-space: nowrap
+}
+
+#ghost.bad span {
+    background: #5a2626;
+    color: #ffd0d0
+}
+
+#slot {
+    position: absolute;
+    left: 0;
+    right: 0;
+    height: 4px;
+    background: var(--ui-accent);
+    z-index: 4;
+    pointer-events: none
+}
+
+#rail.over {
+    outline: 2px dashed var(--ui-accent);
+    outline-offset: -6px
+}
+
+.asset[draggable=true] {
+    cursor: grab
+}
+
+.asset.missing small {
+    color: #ffacac
+}
+
+.missing[role=alert] {
+    padding: 8px 14px;
+    background: #3a2020;
+    border-bottom: 1px solid #6b3434;
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px 12px;
+    align-items: center
+}
+
+.missing[role=alert] small {
+    flex-basis: 100%;
+    color: #ffcaca
+}
+
+.missing[role=alert] code {
+    font-size: 11px;
+    color: #ffcaca
+}
+
+#status[data-tone=error] {
+    color: #ffacac
+}
+
+#redo svg {
+    transform: scaleX(-1)
+}
+
+.hint {
+    color: var(--ui-muted);
+    padding: 10px
+}
+
+#cut {
+    max-width: 220px
+}
+
+#still:not([src]) {
+    visibility: hidden
 }

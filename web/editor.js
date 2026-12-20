@@ -1,42 +1,56 @@
 import {
     init
 } from './kit/menu.js'
+
+// RayCut editor. The server owns the project: every change is one command that returns the
+// new revision, so one drag, drop or button press is one undoable edit.
+
 const $ = s => document.querySelector(s),
+    all = s => [...document.querySelectorAll(s)],
     main = $('main'),
     nav = $('nav'),
-    esc = s => String(s).replaceAll('&', '&amp;').replaceAll('<', '&lt;').replaceAll('>', '&gt;').replaceAll('"', '&quot;')
+    esc = s => String(s).replaceAll('&', '&amp;').replaceAll('<', '&lt;').replaceAll('>', '&gt;').replaceAll('"', '&quot;'),
+    FPS = 25
 let folder = '',
-    p, rev, list, track = 'Video',
-    index = 0,
+    cut = '',
+    p, rev, redo = false,
+    missing = [],
+    list, sel = {
+        track: '',
+        index: 0
+    },
     busy = false,
     preview = ''
-const message = s => {
+const message = (s, tone = '') => {
     const status = $('#status')
     status.textContent = s
     status.title = s
+    status.dataset.tone = tone
     status.classList.toggle('output', s.endsWith('.mp4'))
     status.dataset.label = s.includes('/exports/preview-') ? 'Preview ready' : 'Export saved · File → Folder & exports'
 }
 async function task(fn) {
     if (busy) return
-    busy = true;
-    document.body.classList.add('busy');
+    busy = true
+    document.body.classList.add('busy')
     message('Working…')
     try {
-        await fn();
+        await fn()
         if ($('#status').textContent === 'Working…') message('')
     } catch (e) {
-        message(e.message)
+        message(e.message, 'error')
     } finally {
-        busy = false;
+        busy = false
         document.body.classList.remove('busy')
     }
 }
-async function api(Op, data = {}, file) {
+async function api(Op, data = {}, file, extra = {}) {
     const params = new URLSearchParams({
         project: folder,
+        cut,
         name: file?.name || '',
-        rev: rev || ''
+        rev: rev || '',
+        ...extra
     })
     const response = await fetch((file ? '/upload?' : '/command?') + params, {
         method: 'POST',
@@ -49,29 +63,25 @@ async function api(Op, data = {}, file) {
         })
     })
     if (!response.ok) throw Error(await response.text())
-    const r = await response.json();
-    if (r.Error) throw Error(r.Error);
+    const r = await response.json()
+    if (r.Error) throw Error(r.Error)
     return r
 }
-
-function movie(path) {
-    return '/movie?' + new URLSearchParams({
-        project: folder,
-        path: 'exports/' + path
-    })
-}
-const all = s => [...document.querySelectorAll(s)]
+const movie = path => '/movie?' + new URLSearchParams({
+    project: folder,
+    path: 'exports/' + path
+})
+const art = (track, i) => '/art?' + new URLSearchParams({
+    project: folder,
+    cut,
+    track,
+    i,
+    rev
+})
 const svg = id => `<svg class="ui-icon" aria-hidden="true"><use href="/web/kit/icons.svg#${id}"/></svg>`
 const btn = (id, label, icon, extra = '') => `<button class="ui-button" id="${id}" ${extra}>${icon?svg(icon):''}${label}</button>`
 const primary = 'data-variant="primary"'
 const mobile = () => matchMedia('(max-width: 900px)').matches
-let destroy = () => {},
-    current = 0,
-    zoom = 1,
-    span = 0,
-    total = 0,
-    starts = [],
-    item, scrollX = 0
 const sheet = $('#sheet')
 $('#close').onclick = () => sheet.close()
 
@@ -81,6 +91,13 @@ function dialog(title, html) {
     sheet.showModal()
 }
 
+function clock(frame) {
+    const s = Math.floor(frame / FPS)
+    return [Math.floor(s / 60), s % 60, frame % FPS].map(n => String(n).padStart(2, '0')).join(':')
+}
+const seconds = n => (n / FPS).toFixed(n % FPS ? 2 : 0).replace(/(\.\d*?)0+$/, '$1').replace(/\.$/, '') + ' s'
+
+// ---------- project list ----------
 function projects() {
     return list.Items.map((v, i) => `<div class="project row ${v.Folder===folder?'selected':''}"><button data-open="${i}">${svg('folder')}<span>${esc(v.Name)}</span></button>${v.Recent?`<button title="Remove from recent" aria-label="Remove from recent" data-hide="${i}">${svg('close')}</button>`:''}</div>`).join('') || '<p>No projects yet</p>'
 }
@@ -90,73 +107,102 @@ function connectProjects() {
     all('[data-hide]').forEach(b => b.onclick = () => task(async () => {
         const old = folder
         try {
-            folder = list.Items[b.dataset.hide].Folder;
+            folder = list.Items[b.dataset.hide].Folder
             await api('forget')
         } finally {
             folder = old
         }
-        if (old) await update(await api('inspect'));
+        if (old) await update(await api('inspect'))
         else await home()
     }))
 }
 async function home() {
-    list = await api('list');
-    destroy();
-    folder = '';
-    preview = '';
-    p = null;
-    document.body.className = 'library';
+    list = await api('list')
+    destroy()
+    folder = ''
+    cut = ''
+    preview = ''
+    p = null
+    document.body.className = 'library'
     document.title = 'Projects · RayCut'
     nav.innerHTML = '<b>Projects</b>'
     const groups = recent => list.Items.map((v, i) => v.Recent === recent ? `<article class=row><div>${svg('folder')} <b>${esc(v.Name)}</b><p>${esc(v.Path)} · ${v.Exports.length} renders</p></div><button class="ui-button" data-open=${i}>Open</button>${recent?`<button title="Remove from recent" aria-label="Remove from recent" data-hide=${i}>${svg('close')}</button>`:''}</article>` : '').join('')
-    main.innerHTML = `<div class="home ui-stack"><h1>Projects</h1><p>${esc(list.Root)}</p>${list.Single?'':`<form class=row><input required aria-label="Project name" placeholder="Project name" maxlength=90>${btn('new','Create project','plus',primary)}</form>`}<h2>Recent</h2>${groups(true)||'<p>No recent projects</p>'}${groups(false)?'<h2>Other projects</h2>'+groups(false):''}</div>`
+    main.innerHTML = `<div class="home ui-stack"><h1>Projects</h1><p>${esc(list.Root)}</p>${list.Single?'':`<form class=row><input required aria-label="Project name" placeholder="Project name" maxlength=90>${btn('new','New project','plus',primary)}</form>`}<h2>Recent</h2>${groups(true)||'<p>No recent projects</p>'}${groups(false)?'<h2>Other projects</h2>'+groups(false):''}</div>`
     if ($('form')) $('form').onsubmit = e => {
-        e.preventDefault();
+        e.preventDefault()
         task(() => openProject($('form input').value, 'init'))
     }
     connectProjects()
 }
-async function openProject(s, op = 'open') {
-    const old = folder;
+async function openProject(s, op = 'open', revision = '') {
+    const old = [folder, cut]
     folder = s
+    cut = revision
     let result
     try {
         result = await api(op)
     } catch (e) {
-        folder = old;
+        [folder, cut] = old
         throw e
     }
-    track = 'Video';
-    index = 0;
-    preview = '';
-    current = 0;
-    zoom = 1;
+    sel = {
+        track: '',
+        index: 0
+    }
+    preview = ''
+    current = 0
+    zoom = 1
     scrollX = 0
     document.body.classList.remove('library', 'drawer')
     await update(result)
 }
 
-function art(track, i) {
-    return '/art?' + new URLSearchParams({
-        project: folder,
-        track,
-        i,
-        rev
-    })
+// ---------- model helpers ----------
+const visual = a => a.Kind !== 'audio'
+const fits = (t, a) => t.Kind === 'video' ? visual(a) : a.Audio
+const fileKind = type => type.startsWith('audio/') ? 'audio' : type.startsWith('image/') ? 'photo' : type.startsWith('video/') ? 'video' : ''
+const fileFits = (t, kind) => t.Kind === 'video' ? kind === 'video' || kind === 'photo' : kind === 'audio' || kind === 'video'
+const trackOf = id => p.Tracks.find(t => t.ID === id)
+const itemOf = s => s.track === 'Titles' ? p.Titles[s.index] : trackOf(s.track)?.Clips[s.index]
+const nameOf = (s, c) => s.track === 'Titles' ? c.Text : p.Assets[c.Asset].Name
+const sourceLength = c => p.Assets[c.Asset].Kind === 'photo' ? 90000 : p.Assets[c.Asset].Frames
+// A start inside a clip moves to that clip's end, as the server's ripple insert does.
+function landing(t, start) {
+    for (const o of t.Clips)
+        if (o.Start < start && start < o.Start + o.Frames) start = o.Start + o.Frames
+    return Math.max(0, start)
 }
 
-function media() {
-    return p.Assets.map((a, i) => `<div class="asset">${a.Kind!=='audio'?`<img alt="" loading="lazy" src="${esc(art('Assets',i))}">`:'<span class=note>♫</span>'}<div><b>${esc(a.Name)}</b><small>${a.Kind==='photo'?'Photo':a.Frames/25+' s'}</small></div><div class=row>${a.Kind!=='audio'?`<button data-add=${i}>＋ Video</button>`:''}${a.Audio?`<button data-music=${i}>＋ Music</button>`:''}</div></div>`).join('') || '<p>Import a video, photo or audio file to start.</p>'
+function blocker(t, start, frames, skip = -1) {
+    return t.Clips.find((o, i) => i !== skip && o.Start < start + frames && start < o.Start + o.Frames)
 }
 
-function menu(id, label, entries) {
-    return `<div class="ui-menu" role=menu id="${id}" aria-label="${label}" popover>${entries.map(([action,text,key])=>`<button role="menuitem" data-value="${action}">${text}<kbd>${key||''}</kbd></button>`).join('')}</div>`
+function topVisual(frame) {
+    for (const t of p.Tracks) {
+        if (t.Kind !== 'video' || t.Mute) continue
+        const i = t.Clips.findIndex(c => c.Start <= frame && frame < c.Start + c.Frames)
+        if (i >= 0) return [t.ID, i]
+    }
+    return null
 }
+
+// ---------- editor ----------
+let destroy = () => {},
+    current = 0,
+    zoom = 1,
+    span = 0,
+    total = 0,
+    px = 1,
+    item, scrollX = 0
 const actions = [
     ['inspect', 'Edit properties', 'Enter'],
     ['split', 'Split at playhead', 'S'],
-    ['left', 'Move earlier', 'Alt ←'],
-    ['right', 'Move later', 'Alt →'],
+    ['trimStart', 'Trim start to playhead', '['],
+    ['trimEnd', 'Trim end to playhead', ']'],
+    ['earlier', 'Nudge 1 s earlier', 'Alt ←'],
+    ['later', 'Nudge 1 s later', 'Alt →'],
+    ['up', 'Move to track above', 'Alt ↑'],
+    ['down', 'Move to track below', 'Alt ↓'],
     ['duplicate', 'Duplicate', 'Shift D'],
     ['mute', 'Mute / set 100%', 'M'],
     ['remove', 'Remove', 'Del']
@@ -165,116 +211,142 @@ const keys = [
     ['Play or pause', 'Space'],
     ['Build preview', 'P'],
     ['Undo', 'Ctrl Z'],
+    ['Redo', 'Ctrl Shift Z'],
     ['Step frame', '← →'],
     ['Clip tools', 'Shift F10'],
-    ['Import', 'I'], ...actions.map(([, name, key]) => [name, key])
+    ['Import', 'I'],
+    ['Move track up or down', 'Alt Shift ↑ ↓'],
+    ...actions.map(([, name, key]) => [name, key]),
+    ['Drag a clip', 'Move in time or to another track'],
+    ['Drag a clip edge', 'Trim'],
+    ['Drag a track grip', 'Reorder tracks'],
+    ['On touch', 'Press and hold, then drag']
 ]
+
+function menu(id, label, entries) {
+    return `<div class="ui-menu" role=menu id="${id}" aria-label="${esc(label)}" popover>${entries.map(([action,text,key])=>`<button role="menuitem" data-value="${action}">${text}<kbd>${key||''}</kbd></button>`).join('')}</div>`
+}
+
+function media() {
+    return p.Assets.map((a, i) => `<div class="asset ${missing.includes(i)?'missing':''}" draggable=true data-asset=${i} title="Drag onto a track">${visual(a)?`<img alt="" loading="lazy" draggable=false src="${esc(art('Assets',i))}">`:'<span class=note>♫</span>'}<div><b>${esc(a.Name)}</b><small>${missing.includes(i)?'Missing':a.Kind==='photo'?'Photo':seconds(a.Frames)}</small></div><div class=row><button data-add=${i} aria-label="Add ${esc(a.Name)} at the playhead">＋ Add</button></div></div>`).join('') || '<p class=hint>Drop video, photos or audio here, or use Import.</p>'
+}
+
 async function update(r) {
     destroy()
-    p = r.Project;
-    document.title = p.Name + ' · RayCut';
-    rev = r.Revision;
-    list = await api('list');
+    p = r.Project
+    rev = r.Revision
+    redo = r.Redo
+    missing = r.Missing || []
+    document.title = p.Name + ' · RayCut'
+    list = await api('list')
     item = list.Items.find(i => i.Folder === folder)
     if (!item) throw Error('Project unavailable. Reload.')
+    const revisions = await api('revisions')
     if (!preview) {
         const match = item.Exports.find(x => x.includes('-' + rev.slice(0, 12) + '-'))
         if (match) preview = movie(match)
     }
-    total = 0;
-    starts = p.Video.map(c => {
-        const at = total;
-        total += c.Frames;
-        return at
-    })
-    span = Math.max(25, total, ...[...p.Titles, ...p.Music].map(c => c.Start + c.Frames))
-    current = Math.min(current, Math.max(0, total - 1));
-    index = Math.min(index, Math.max(0, p[track].length - 1))
-    const duration = total / 25
+    total = p.Tracks.reduce((n, t) => Math.max(n, ...t.Clips.map(c => c.Start + c.Frames)), 0)
+    total = Math.max(total, ...p.Titles.map(t => t.Start + t.Frames))
+    span = Math.max(250, total + 125)
+    current = Math.min(current, Math.max(0, total - 1))
+    if (!itemOf(sel)) sel = p.Tracks.flatMap(t => t.Clips.length ? [{
+        track: t.ID,
+        index: 0
+    }] : [])[0] || {
+        track: '',
+        index: 0
+    }
     nav.innerHTML = `
  ${btn('drawer','', 'menu','aria-label="Projects and media"')}
  ${btn('back','Projects','folder')}${btn('files','File','chevron-down','data-ui-menu="filemenu"')}
  ${menu('filemenu','File',[['library','Projects'],['rename','Rename project'],['downloads','Folder & exports'],['help','Keyboard shortcuts','?']])}
  <b id="project">${esc(p.Name)}</b>
  ${btn('rename','','edit','title="Rename project" aria-label="Rename project"')}
+ ${revisions.length||cut?`<select id=cut aria-label="Cut"><option value="">Main cut</option>${revisions.map(n=>`<option value="${esc(n)}">Revision: ${esc(n)}</option>`).join('')}</select>`:''}
+ ${cut?btn('promote','Use as main cut',null,'title="Replace the main cut with this revision (undoable)"'):''}
  <span class=ui-spacer></span>
- ${btn('import','Import','upload','title="Import (I)"')}<input type=file multiple hidden accept="video/*,audio/*,image/*">
+ ${btn('import','Import','upload','title="Import (I)"')}<input type=file id=picker multiple hidden accept="video/*,audio/*,image/*">
  ${btn('undo','<span>Undo</span>','undo',p.Parent?'title="Undo (Ctrl Z)"':'disabled')}
+ ${btn('redo','<span>Redo</span>','undo',redo?'title="Redo (Ctrl Shift Z)"':'disabled')}
  ${btn('title','Title','plus')}${btn('lower','Lower third')}
- <select aria-label=Aspect><option>16:9</option><option>9:16</option></select>
+ <select id=aspect aria-label=Aspect><option>16:9</option><option>9:16</option></select>
  ${btn('export','Export MP4',null,primary)}`
+    const gone = missing.map(i => p.Assets[i])
     main.innerHTML = `<aside id=rail>
  <div class=row><h2>Projects</h2><button id=all title="All projects" aria-label="All projects">${svg('folder')}</button><button id=hideRail aria-label="Close sidebar">${svg('close')}</button></div>
  <div class=projects>${projects()}</div>
  <div class=row><h2>Media <small>${p.Assets.length}</small></h2><button id=add title="Import files" aria-label="Import files">${svg('plus')}</button></div>
  <div id=media>${media()}</div>
- <footer><button id=downloads>${svg('file')} Files & exports</button><button id=help title="Shortcuts (?)" aria-label="Keyboard shortcuts">?</button><small>${rev.slice(0,12)}</small></footer></aside>
+ <footer><button id=downloads>${svg('file')} Files & exports</button><button id=help title="Shortcuts (?)" aria-label="Keyboard shortcuts">?</button><small>${cut?esc(cut)+' · ':''}${rev.slice(0,12)}</small></footer></aside>
  <div class=work>
- <div class=upper><section class=stage><div id=monitor>${preview?`<video playsinline controls preload="auto" src="${esc(preview)}"></video>`:total?'<img id=still alt="Source still"><small id=badge>Source still</small>':'<p>Add a clip to Video to start your cut.</p>'}</div>
+ ${gone.length?`<div class=missing role=alert><b>${gone.length} missing ${gone.length>1?'files':'file'}:</b> ${gone.map((a,k)=>`<span>${esc(a.Name)} <code>media/${esc(a.File)}</code> <button data-relink=${missing[k]}>Relink…</button></span>`).join(' ')}<small>If the project folder is still syncing, wait for these files and reload. Otherwise relink each one to a copy of the original.</small></div>`:''}
+ <div class=upper><section class=stage><div id=monitor>${preview?`<video playsinline controls preload="auto" src="${esc(preview)}"></video>`:total?'<img id=still alt="Source still"><small id=badge>Source still, not a render</small>':'<p class=hint>Drop footage here or on the timeline to start.</p>'}</div>
  <div class=transport>${btn('play','▷',null,'aria-label="Play or pause (Space)"')}<code id=time></code><small>/ ${clock(total)}</small>${btn('preview',preview?'Rebuild':'Preview','refresh','title="Render preview (P)"')}</div></section>
  <aside id=inspector></aside></div>
  <section class=timeline><div class=bar><h2>Timeline</h2><small>25 fps</small>
  ${btn('tools','Clip tools','more','data-ui-menu="toolsMenu"')}${menu('toolsMenu','Clip tools',actions)}
  ${btn('quick','Split',null,'title="Split at playhead (S)"')}
+ ${btn('addtrack','Track','plus','data-ui-menu="trackAdd" title="Add a track"')}${menu('trackAdd','Add track',[['video','Video track'],['audio','Audio track']])}
  <span class=ui-spacer></span>${btn('less','','minus','aria-label="Zoom out"')}${btn('fit','Fit')}${btn('more','','plus','aria-label="Zoom in"')}</div>
  <div id=tracks></div></section></div>`
     connectProjects()
     $('#drawer').onclick = () => document.body.classList.toggle('drawer')
     $('#hideRail').onclick = () => document.body.classList.remove('drawer')
     $('#back').onclick = $('#all').onclick = () => task(home)
-    $('#import').onclick = $('#add').onclick = () => $('input[type=file]').click()
-    $('#help').onclick = () => dialog('Keyboard shortcuts', keys.map(([name, key]) => `<div class=row>${name}<kbd>${key}</kbd></div>`).join(''))
+    $('#import').onclick = $('#add').onclick = () => $('#picker').click()
+    $('#help').onclick = () => dialog('Keyboard and mouse', keys.map(([name, key]) => `<div class=row>${name}<kbd>${key}</kbd></div>`).join(''))
     $('#downloads').onclick = () => dialog('Files & exports', `<p>${esc(item.Path)}/exports</p>` + item.Exports.map(x => `<a download href="${esc(movie(x))}">${esc(x)}</a>`).join(''))
     $('#filemenu').addEventListener('ui:select', e => $(e.detail.value === 'library' ? '#back' : '#' + e.detail.value).click())
     $('#rename').onclick = () => {
-        const Name = prompt('Display name', p.Name);
+        const Name = prompt('Display name', p.Name)
         if (Name) edit('rename', {
             Name
         })
     }
     $('#undo').onclick = () => edit('undo')
-    $('select').value = p.Aspect;
-    $('select').onchange = e => edit('aspect', {
+    $('#redo').onclick = () => edit('redo')
+    $('#aspect').value = p.Aspect
+    $('#aspect').onchange = e => edit('aspect', {
         Aspect: e.target.value
     })
-    $('#export').onclick = () => build('export')
-    $('#undo').setAttribute('aria-label', 'Undo')
-
-    $('#preview').onclick = () => build('preview')
-    $('input[type=file]').onchange = e => task(async () => {
-        try {
-            for (const file of Array.from(e.target.files)) {
-                const r = await api('import', {}, file);
-                rev = r.Revision
-            }
-        } finally {
-            await update(await api('inspect'));
-            if (mobile()) document.body.classList.add('drawer')
-        }
-    })
-    main.querySelectorAll('[data-add],[data-music]').forEach(b => b.onclick = () => {
-        const Asset = +(b.dataset.add ?? b.dataset.music),
-            a = p.Assets[Asset];
-        const target = b.dataset.add ? 'Video' : 'Music'
-        document.body.classList.remove('drawer');
-        edit('insert', {
-            Track: target,
-            Index: p[target].length,
-            Clip: {
-                Asset,
-                Frames: a.Kind === 'photo' ? 75 : a.Frames,
-                Gain: target === 'Music' ? .35 : 1
-            }
+    if ($('#cut')) {
+        $('#cut').value = cut
+        $('#cut').onchange = e => task(() => openProject(folder, 'open', e.target.value))
+    }
+    if ($('#promote')) $('#promote').onclick = () => {
+        if (!confirm(`Replace the main cut with revision “${cut}”? The current main cut stays in its undo history.`)) return
+        task(async () => {
+            const name = cut
+            cut = ''
+            const r = await api('promote', {
+                Name: name
+            })
+            preview = ''
+            await update(r)
+            message('Main cut now matches ' + name)
         })
+    }
+    $('#export').onclick = () => build('export')
+    $('#preview').onclick = () => build('preview')
+    $('#picker').onchange = e => {
+        const files = [...e.target.files]
+        e.target.value = ''
+        if (relinking >= 0) relink(relinking, files[0])
+        else upload(files)
+    }
+    all('[data-relink]').forEach(b => b.onclick = () => {
+        relinking = +b.dataset.relink
+        $('#picker').click()
     })
+    all('[data-add]').forEach(b => b.onclick = () => addAsset(+b.dataset.add))
     for (const lower of [true, false]) $(lower ? '#lower' : '#title').onclick = () => {
-
         const Y = lower ? .82 : .5
         edit('title', {
             Title: {
                 Text: lower ? 'Your name' : 'Your title',
-                Frames: Math.min(75, Math.round(duration * 25) || 75),
-                Start: 0,
+                Frames: 75,
+                Start: current,
                 Ease: 'smooth',
                 From: {
                     X: .04,
@@ -289,9 +361,15 @@ async function update(r) {
                     Opacity: 1
                 }
             }
-        })
+        }, r => ({
+            track: 'Titles',
+            index: r.Project.Titles.length - 1
+        }))
     }
     $('#toolsMenu').addEventListener('ui:select', e => perform(e.detail.value))
+    $('#trackAdd').addEventListener('ui:select', e => edit('addtrack', {
+        Kind: e.detail.value
+    }))
     $('#quick').onclick = () => perform('split')
     $('#play').onclick = toggle
     for (const [id, ratio] of [
@@ -299,19 +377,20 @@ async function update(r) {
             ['fit', 0],
             ['more', 2]
         ]) $('#' + id).onclick = () => {
-        zoom = Math.min(64, Math.max(1, zoom * ratio));
-        draw();
+        zoom = Math.min(64, Math.max(1, zoom * ratio))
+        draw()
         follow()
     }
-    destroy = init()
+    connectDrops()
     draw()
+    destroy = init()
     inspect()
     const video = $('video')
     if (video) {
-        video.onloadedmetadata = () => video.currentTime = current / 25
+        video.onloadedmetadata = () => video.currentTime = current / FPS
         video.ontimeupdate = () => {
-            current = Math.round(video.currentTime * 25);
-            sync();
+            current = Math.round(video.currentTime * FPS)
+            sync()
             if (!video.paused) follow()
         }
         video.onplay = () => $('#play').textContent = 'Ⅱ'
@@ -319,55 +398,46 @@ async function update(r) {
     }
 }
 
-function clock(frame) {
-    const s = Math.floor(frame / 25)
-    return [Math.floor(s / 60), s % 60, frame % 25].map(n => String(n).padStart(2, '0')).join(':')
-}
-
-function offset(t, i) {
-    return t === 'Video' ? starts[i] : p[t][i].Start
-}
-
+// ---------- timeline drawing ----------
 function draw() {
     const sc = $('#tracks')
-    const width = Math.min(100000, Math.max(440, sc.clientWidth - (mobile() ? 66 : 108)) * zoom)
-    const px = width / span
-    const step = Math.max(1, Math.ceil(78 / px / 25)) * 25
+    const width = Math.min(100000, Math.max(440, sc.clientWidth - (mobile() ? 66 : 132)) * zoom)
+    px = width / span
+    const step = Math.max(1, Math.ceil(78 / px / FPS)) * FPS
     let ticks = ''
     for (let n = 0; n < span; n += step) ticks += `<small style="left:${px*n}px">${clock(n).slice(0,5)}</small>`
-    const rows = ['Titles', 'Video', 'Music'].map(t => {
-        const ends = []
-        const clips = p[t].map((c, i) => {
-            const start = offset(t, i)
-            let lane = ends.findIndex(end => end <= start)
-            if (lane < 0) lane = ends.length
-            ends[lane] = start + c.Frames
-            const name = c.Text || p.Assets[c.Asset].Name
-            const visual = t === 'Titles' ? '' : `<i style="background-image:url('${esc(art(t,i))}')"></i>`
-            return `<button data-track="${t}" data-i="${i}" style="left:${px*start}px;width:${px*c.Frames}px;top:calc(${lane} * var(--lane) + 3px)" title="${esc(name)} · ${c.Frames/25}s"><span>${esc(name)} · ${c.Frames/25}s</span>${visual}</button>`
-        }).join('')
-        return `<div class="lane ${t}" style="height:calc(${Math.max(1,ends.length)} * var(--lane))"><b>${t}</b><div>${clips||'<small>Empty</small>'}</div></div>`
+    const ends = []
+    const titles = p.Titles.map((c, i) => {
+        let lane = ends.findIndex(e => e <= c.Start)
+        if (lane < 0) lane = ends.length
+        ends[lane] = c.Start + c.Frames
+        return clipButton('Titles', i, c, lane)
     }).join('')
-    sc.innerHTML = `<div class=roll style="--width:${width}px"><div class="lane scale"><b>Time</b><div id=ruler>${ticks}</div></div>${rows}<div id=needle></div></div>`
+    const head = t => `<b><button class=grip data-grip="${t.ID}" aria-label="Reorder ${esc(t.Name)}: drag, or Alt Shift arrow keys" title="Drag to reorder">⠿</button><span>${esc(t.Name)}</span><button class=mute data-mute="${t.ID}" aria-pressed=${t.Mute} aria-label="${t.Mute?'Unmute':'Mute'} ${esc(t.Name)}" title="${t.Kind==='video'?'Hide and mute':'Mute'}">${t.Mute?'◌':'●'}</button><button class=tmenu data-ui-menu="tm-${t.ID}" aria-label="${esc(t.Name)} options">${svg('more')}</button></b>${menu('tm-'+t.ID,t.Name,[['up','Move track up'],['down','Move track down'],['mute',t.Mute?'Unmute track':(t.Kind==='video'?'Hide and mute track':'Mute track')],['name','Rename track'],['drop','Remove empty track']])}`
+    const rows = p.Tracks.map(t => `<div class="lane ${t.Kind==='video'?'Video':'Music'} ${t.Mute?'muted':''}" data-track="${t.ID}" data-kind="${t.Kind}">${head(t)}<div class=body>${t.Clips.map((c,k)=>clipButton(t.ID,k,c,0)).join('')||'<small>Drop clips here</small>'}</div></div>`).join('')
+    sc.innerHTML = `<div class=roll style="--width:${width}px"><div class="lane scale"><b>Time</b><div id=ruler>${ticks}</div></div><div class="lane Titles" data-track=Titles style="height:calc(${Math.max(1,ends.length)} * var(--lane))"><b><span>Titles</span></b><div class=body>${titles||'<small>Use Title or Lower third</small>'}</div></div>${rows}<div id=needle></div><div id=ghost hidden><span></span></div><div id=slot hidden></div></div>`
     sc.scrollLeft = scrollX
     sc.onscroll = () => scrollX = sc.scrollLeft
     const ruler = $('#ruler')
     const target = e => Math.max(0, Math.round((e.clientX - ruler.getBoundingClientRect().left) / px))
     ruler.onpointerdown = e => {
-        ruler.setPointerCapture(e.pointerId);
+        ruler.setPointerCapture(e.pointerId)
         seek(target(e))
     }
     ruler.onpointermove = e => {
         if (ruler.hasPointerCapture(e.pointerId)) seek(target(e))
     }
-    all('[data-track]').forEach(b => {
+    all('[data-clip]').forEach(b => {
+        b.onpointerdown = e => pointerStart(e, b)
         b.onclick = e => {
-            selectClip(b);
-            seek(e.detail ? target(e) : offset(track, index))
+            if (b.dataset.dragged) return delete b.dataset.dragged
+            select(b.dataset.clip, +b.dataset.i)
+            seek(e.detail ? target(e) : itemOf(sel).Start)
         }
         b.oncontextmenu = e => {
-            e.preventDefault();
-            selectClip(b);
+            e.preventDefault()
+            if (drag) return
+            select(b.dataset.clip, +b.dataset.i)
             seek(target(e))
             const m = $('#toolsMenu')
             if ($('#tools').getAttribute('aria-expanded') !== 'true') $('#tools').click()
@@ -375,13 +445,59 @@ function draw() {
             m.style.top = Math.max(6, Math.min(e.clientY, innerHeight - m.offsetHeight - 8)) + 'px'
         }
     })
+    all('[data-grip]').forEach(g => {
+        g.onpointerdown = e => pointerStart(e, g)
+        g.onkeydown = e => {
+            if (e.altKey && e.shiftKey && (e.key === 'ArrowUp' || e.key === 'ArrowDown')) {
+                e.preventDefault()
+                e.stopPropagation()
+                moveTrack(g.dataset.grip, e.key === 'ArrowUp' ? -1 : 1)
+            }
+        }
+    })
+    all('[data-mute]').forEach(b => b.onclick = () => {
+        const t = trackOf(b.dataset.mute)
+        edit('trackset', {
+            Track: t.ID,
+            Mute: !t.Mute
+        })
+    })
+    for (const t of p.Tracks) $('#tm-' + t.ID).addEventListener('ui:select', e => {
+        const v = e.detail.value
+        if (v === 'up' || v === 'down') moveTrack(t.ID, v === 'up' ? -1 : 1)
+        if (v === 'mute') edit('trackset', {
+            Track: t.ID,
+            Mute: !t.Mute
+        })
+        if (v === 'drop') edit('removetrack', {
+            Track: t.ID
+        })
+        if (v === 'name') {
+            const Name = prompt('Track name', t.Name)
+            if (Name) edit('trackset', {
+                Track: t.ID,
+                Name,
+                Mute: t.Mute
+            })
+        }
+    })
     sync()
 }
 
-function selectClip(b) {
-    track = b.dataset.track;
-    index = +b.dataset.i;
-    inspect();
+function clipButton(track, i, c, lane) {
+    const title = track === 'Titles'
+    const name = title ? c.Text : p.Assets[c.Asset].Name
+    const gone = !title && missing.includes(c.Asset)
+    const pic = title || gone ? '' : `<i style="background-image:url('${esc(art(track,i))}')"></i>`
+    return `<button data-clip="${track}" data-i="${i}" class="${gone?'gone':''}" style="left:${px*c.Start}px;width:${Math.max(6,px*c.Frames)}px;top:calc(${lane} * var(--lane) + 3px)" title="${esc(name)} · ${seconds(c.Frames)}${gone?' · missing':''}"><span>${esc(name)} · ${seconds(c.Frames)}</span>${pic}<em class="edge l" data-edge=l></em><em class="edge r" data-edge=r></em></button>`
+}
+
+function select(track, index) {
+    sel = {
+        track,
+        index
+    }
+    inspect()
     sync()
 }
 
@@ -389,21 +505,26 @@ function sync() {
     $('#time').textContent = clock(current)
     $('#needle').style.left = 'calc(var(--label) + var(--width) * ' + current / span + ')'
     if ($('#still')) {
-        const i = Math.max(0, starts.findLastIndex(n => n <= current))
-        if ($('#still').dataset.i !== String(i)) {
-            $('#still').src = art('Video', i);
-            $('#still').dataset.i = i
+        const top = topVisual(current)
+        const key = top ? top.join(':') : 'gap'
+        if ($('#still').dataset.key !== key) {
+            $('#still').dataset.key = key
+            if (top) $('#still').src = art(...top)
+            else $('#still').removeAttribute('src')
+            $('#badge').textContent = top ? 'Source still, not a render' : 'Gap · black in the render'
         }
     }
-    all('[data-track]').forEach(b => b.setAttribute('aria-pressed', b.dataset.track === track && +b.dataset.i === index))
-    const c = p[track][index],
-        title = track === 'Titles',
-        at = c ? current - offset(track, index) : 0
+    all('[data-clip]').forEach(b => b.setAttribute('aria-pressed', b.dataset.clip === sel.track && +b.dataset.i === sel.index))
+    const c = itemOf(sel),
+        title = sel.track === 'Titles',
+        at = c ? current - c.Start : 0
     const disabled = {
-        left: title || index === 0,
-        right: title || index + 1 >= p[track].length,
+        up: title || !neighbour(-1),
+        down: title || !neighbour(1),
         mute: title,
-        split: title || !c || at <= 0 || at >= c.Frames
+        split: title || !c || at <= 0 || at >= c.Frames,
+        trimStart: !c || at <= 0 || at >= c.Frames,
+        trimEnd: !c || at <= 0 || at >= c.Frames
     }
     $('#tools').disabled = !c
     $('#quick').disabled = disabled.split
@@ -417,46 +538,492 @@ function follow() {
 }
 
 function seek(n) {
-    current = Math.min(Math.max(0, total - 1), Math.max(0, n))
-    if ($('video')) $('video').currentTime = current / 25
+    current = Math.min(Math.max(0, span - 1), Math.max(0, n))
+    if ($('video')) $('video').currentTime = Math.min(current, total) / FPS
     sync()
 }
 
 function toggle() {
     const v = $('video')
     if (!v) {
-        build('preview');
+        build('preview')
         return
     }
     if (v.paused) v.play().catch(() => message('Press play on the video'))
     else v.pause()
 }
 
+// ---------- dragging clips, edges and tracks ----------
+// Mouse and pen drags start after a few pixels. On touch a drag starts only after a press and
+// hold, so an ordinary swipe scrolls the timeline and never moves a clip.
+let drag = null
+
+function pointerStart(e, el) {
+    if (busy || e.button > 0) return
+    const touch = e.pointerType === 'touch'
+    const grip = el.dataset.grip
+    const edge = e.target.dataset?.edge
+    const d = drag = {
+        el,
+        id: e.pointerId,
+        x: e.clientX,
+        y: e.clientY,
+        touch,
+        live: false,
+        grip,
+        mode: grip ? 'track' : edge ? 'trim' + edge.toUpperCase() : 'move'
+    }
+    if (!grip) {
+        d.track = el.dataset.clip
+        d.index = +el.dataset.i
+        d.item = {
+            ...itemOf({
+                track: d.track,
+                index: d.index
+            })
+        }
+    }
+    if (touch) d.timer = setTimeout(() => {
+        if (drag === d) begin(d)
+    }, 380)
+    addEventListener('pointermove', pointerMove)
+    addEventListener('pointerup', pointerEnd)
+    addEventListener('pointercancel', pointerEnd)
+}
+
+function begin(d) {
+    d.live = true
+    try {
+        d.el.setPointerCapture(d.id)
+    } catch {}
+    d.el.classList.add('dragging')
+    document.body.classList.add('dragging')
+    if (navigator.vibrate && d.touch) navigator.vibrate(10)
+}
+document.addEventListener('touchmove', e => {
+    if (drag?.live) e.preventDefault()
+}, {
+    passive: false
+})
+
+function pointerMove(e) {
+    const d = drag
+    if (!d || e.pointerId !== d.id) return
+    const dx = e.clientX - d.x,
+        dy = e.clientY - d.y
+    if (!d.live) {
+        if (Math.hypot(dx, dy) > 8) {
+            if (d.touch) return cancel() // a swipe: let the browser scroll
+            begin(d)
+        } else return
+    }
+    if (d.mode === 'track') return trackHover(d, e)
+    plan(d, e)
+}
+
+function snapPoints(skipTrack, skipIndex) {
+    const pts = [0, current]
+    for (const t of p.Tracks) t.Clips.forEach((c, i) => {
+        if (t.ID !== skipTrack || i !== skipIndex) pts.push(c.Start, c.Start + c.Frames)
+    })
+    p.Titles.forEach((c, i) => {
+        if (skipTrack !== 'Titles' || i !== skipIndex) pts.push(c.Start, c.Start + c.Frames)
+    })
+    return pts
+}
+
+function snap(frame, pts) {
+    let best = frame,
+        dist = 8 / px
+    for (const q of pts)
+        if (Math.abs(q - frame) <= dist) {
+            dist = Math.abs(q - frame)
+            best = q
+        }
+    return best
+}
+
+// plan works out where the drag would land and draws the landing ghost.
+function plan(d, e) {
+    const c = d.item,
+        title = d.track === 'Titles'
+    const delta = Math.round((e.clientX - d.x) / px)
+    const pts = snapPoints(d.track, d.index)
+    let dest = d.track,
+        start = c.Start,
+        frames = c.Frames,
+        inPoint = c.In,
+        why = ''
+    if (d.mode === 'move') {
+        start = Math.max(0, c.Start + delta)
+        const a = snap(start, pts),
+            b = snap(start + frames, pts) - frames
+        start = Math.max(0, Math.abs(a - start) <= Math.abs(b - start) ? a : b)
+        if (!title) {
+            const lane = document.elementFromPoint(e.clientX, e.clientY)?.closest('.lane[data-track]')
+            if (lane) dest = lane.dataset.track
+        }
+    } else if (d.mode === 'trimR') {
+        const stop = snap(c.Start + c.Frames + delta, pts)
+        frames = Math.max(1, Math.min(stop - c.Start, title ? 90000 - c.Start : sourceLength(c) - c.In))
+    } else if (d.mode === 'trimL') {
+        let shift = snap(c.Start + delta, pts) - c.Start
+        shift = Math.max(shift, -c.Start, title ? -Infinity : -c.In)
+        shift = Math.min(shift, c.Frames - 1)
+        start = c.Start + shift
+        frames = c.Frames - shift
+        if (!title) inPoint = c.In + shift
+    }
+    if (!title) {
+        const t = trackOf(dest)
+        if (!t) why = 'Drop on a video or audio track'
+        else if (!fits(t, p.Assets[c.Asset])) why = t.Kind === 'video' ? 'Video tracks take pictures' : 'This clip has no sound for an audio track'
+        else {
+            const hit = blocker(t, start, frames, dest === d.track ? d.index : -1)
+            if (hit) why = `Overlaps ${p.Assets[hit.Asset].Name}`
+        }
+    }
+    d.plan = {
+        dest,
+        start,
+        frames,
+        inPoint,
+        why
+    }
+    const where = trackOf(dest)
+    showGhost(where ? dest : d.track, start, frames, why ? 'Can’t drop: ' + why : d.mode === 'move' ? `${clock(start)}${dest!==d.track?' · '+where.Name:''}` : seconds(frames), !!why)
+}
+
+function showGhost(track, start, frames, label, bad) {
+    const g = $('#ghost'),
+        lane = document.querySelector(`.lane[data-track="${track}"]`)
+    if (!lane) return g.hidden = true
+    const roll = $('.roll').getBoundingClientRect(),
+        r = lane.getBoundingClientRect()
+    g.hidden = false
+    g.classList.toggle('bad', bad)
+    g.style.left = `calc(var(--label) + ${start * px}px)`
+    g.style.width = Math.max(6, frames * px) + 'px'
+    g.style.top = r.top - roll.top + 'px'
+    g.style.height = r.height + 'px'
+    g.querySelector('span').textContent = label
+}
+
+function trackHover(d, e) {
+    const lanes = all('.lane[data-kind]')
+    const from = p.Tracks.findIndex(t => t.ID === d.grip)
+    let to = lanes.length - 1
+    for (let i = 0; i < lanes.length; i++) {
+        const r = lanes[i].getBoundingClientRect()
+        if (e.clientY < r.top + r.height / 2) {
+            to = i
+            break
+        }
+    }
+    const below = e.clientY >= lanes[to].getBoundingClientRect().top + lanes[to].getBoundingClientRect().height / 2
+    const edgeY = below ? lanes[to].getBoundingClientRect().bottom : lanes[to].getBoundingClientRect().top
+    // gap index in the list without the dragged track
+    let gap = below ? to + 1 : to
+    if (gap > from) gap--
+    d.to = gap
+    const slot = $('#slot'),
+        roll = $('.roll').getBoundingClientRect()
+    slot.hidden = false
+    slot.style.top = edgeY - roll.top - 2 + 'px'
+}
+
+function pointerEnd(e) {
+    const d = drag
+    if (!d || e.pointerId !== d.id) return
+    clearTimeout(d.timer)
+    cleanup(d)
+    if (!d.live || e.type === 'pointercancel') return
+    d.el.dataset.dragged = 1
+    setTimeout(() => delete d.el.dataset.dragged, 0)
+    if (d.mode === 'track') {
+        const from = p.Tracks.findIndex(t => t.ID === d.grip)
+        if (d.to !== undefined && d.to !== from) edit('order', {
+            Track: d.grip,
+            To: d.to
+        })
+        return
+    }
+    const q = d.plan
+    if (!q) return
+    if (q.why) return message('Drop refused: ' + q.why, 'error')
+    const c = d.item
+    if (d.track === 'Titles') {
+        if (q.start === c.Start && q.frames === c.Frames) return
+        return edit('motion', {
+            Track: 'Titles',
+            Index: d.index,
+            Title: {
+                ...c,
+                Start: q.start,
+                Frames: q.frames
+            }
+        }, () => ({
+            track: 'Titles',
+            index: d.index
+        }))
+    }
+    if (d.mode === 'move') {
+        if (q.start === c.Start && q.dest === d.track) return
+        return edit('place', {
+            Track: d.track,
+            Index: d.index,
+            Dest: q.dest,
+            Clip: {
+                Start: q.start
+            }
+        }, r => at(r, q.dest, q.start))
+    }
+    if (q.start === c.Start && q.frames === c.Frames) return
+    edit('set', {
+        Track: d.track,
+        Index: d.index,
+        Clip: {
+            ...c,
+            Start: q.start,
+            In: q.inPoint,
+            Frames: q.frames,
+            Fade: Math.min(c.Fade, Math.floor(q.frames / 2))
+        }
+    }, r => at(r, d.track, q.start))
+}
+
+function cancel() {
+    const d = drag
+    if (!d) return
+    clearTimeout(d.timer)
+    cleanup(d)
+}
+
+function cleanup(d) {
+    removeEventListener('pointermove', pointerMove)
+    removeEventListener('pointerup', pointerEnd)
+    removeEventListener('pointercancel', pointerEnd)
+    d.el.classList.remove('dragging')
+    document.body.classList.remove('dragging')
+    if ($('#ghost')) $('#ghost').hidden = true
+    if ($('#slot')) $('#slot').hidden = true
+    drag = null
+}
+const at = (r, track, start) => ({
+    track,
+    index: Math.max(0, r.Project.Tracks.find(t => t.ID === track).Clips.findIndex(c => c.Start === start))
+})
+
+function moveTrack(id, d) {
+    const from = p.Tracks.findIndex(t => t.ID === id),
+        to = from + d
+    if (to < 0 || to >= p.Tracks.length) return message('That track is already at the ' + (d < 0 ? 'top' : 'bottom'))
+    edit('order', {
+        Track: id,
+        To: to
+    })
+}
+
+// neighbour is the nearest compatible track above (-1) or below (1) the selection.
+function neighbour(d) {
+    const c = itemOf(sel)
+    if (!c || sel.track === 'Titles') return null
+    const a = p.Assets[c.Asset]
+    for (let i = p.Tracks.findIndex(t => t.ID === sel.track) + d; i >= 0 && i < p.Tracks.length; i += d)
+        if (fits(p.Tracks[i], a)) return p.Tracks[i]
+    return null
+}
+
+// ---------- dropping files and media ----------
+let relinking = -1,
+    dragAsset = -1
+
+function dropTarget(e) {
+    const lane = document.elementFromPoint(e.clientX, e.clientY)?.closest('.lane[data-track]')
+    if (!lane || lane.dataset.track === 'Titles') return null
+    const t = trackOf(lane.dataset.track)
+    const body = lane.querySelector('.body').getBoundingClientRect()
+    return {
+        t,
+        start: landing(t, snap(Math.max(0, Math.round((e.clientX - body.left) / px)), snapPoints('', -1)))
+    }
+}
+
+function dragKinds(dt) {
+    if (dt.types.includes('application/x-raycut-asset')) return ['asset']
+    return [...dt.items].filter(i => i.kind === 'file').map(i => fileKind(i.type))
+}
+
+function connectDrops() {
+    const tracks = $('#tracks'),
+        bin = $('#rail')
+    tracks.ondragover = e => {
+        const kinds = dragKinds(e.dataTransfer)
+        if (!kinds.length) return
+        e.preventDefault()
+        const at = dropTarget(e)
+        let why = ''
+        if (!at) why = 'drop on a video or audio track'
+        else if (kinds[0] === 'asset') {
+            const a = p.Assets[dragAsset]
+            if (a && !fits(at.t, a)) why = at.t.Kind === 'video' ? 'video tracks take pictures' : 'audio tracks take sound'
+        } else if (kinds.some(k => !k || !fileFits(at.t, k))) why = at.t.Kind === 'video' ? 'video tracks take video and photos' : 'audio tracks take audio or video with sound'
+        e.dataTransfer.dropEffect = why ? 'none' : 'copy'
+        if (at) showGhost(at.t.ID, at.start, 4 * FPS, why ? 'Can’t drop here: ' + why : `Drop here · ${at.t.Name} at ${clock(at.start)}`, !!why)
+        else $('#ghost').hidden = true
+    }
+    tracks.ondragleave = e => {
+        if (!tracks.contains(e.relatedTarget)) $('#ghost').hidden = true
+    }
+    tracks.ondrop = e => {
+        e.preventDefault()
+        $('#ghost').hidden = true
+        const at = dropTarget(e)
+        if (!at) return message('Drop refused: drop on a video or audio track', 'error')
+        if (e.dataTransfer.types.includes('application/x-raycut-asset')) {
+            const i = +e.dataTransfer.getData('application/x-raycut-asset'),
+                a = p.Assets[i]
+            if (!fits(at.t, a)) return message('Drop refused: ' + (at.t.Kind === 'video' ? 'video tracks take pictures' : 'audio tracks take sound'), 'error')
+            return insertAsset(i, at.t, at.start)
+        }
+        const files = [...e.dataTransfer.files]
+        const bad = files.find(f => !fileFits(at.t, fileKind(f.type)))
+        if (bad) return message(`Drop refused: ${bad.name} doesn’t fit ${at.t.Name}`, 'error')
+        upload(files, at.t.ID, at.start)
+    }
+    bin.ondragover = e => {
+        if (!e.dataTransfer.types.includes('Files')) return
+        e.preventDefault()
+        bin.classList.add('over')
+    }
+    bin.ondragleave = e => {
+        if (!bin.contains(e.relatedTarget)) bin.classList.remove('over')
+    }
+    bin.ondrop = e => {
+        e.preventDefault()
+        bin.classList.remove('over')
+        upload([...e.dataTransfer.files])
+    }
+    all('[data-asset]').forEach(el => el.ondragstart = e => {
+        dragAsset = +el.dataset.asset
+        e.dataTransfer.setData('application/x-raycut-asset', el.dataset.asset)
+        e.dataTransfer.effectAllowed = 'copy'
+    })
+    $('#monitor').ondragover = e => {
+        if (e.dataTransfer.types.includes('Files')) e.preventDefault()
+    }
+    $('#monitor').ondrop = e => {
+        e.preventDefault()
+        upload([...e.dataTransfer.files])
+    }
+}
+// Files dropped anywhere else would make the browser leave the editor.
+window.addEventListener('dragover', e => {
+    if (!e.defaultPrevented && e.dataTransfer?.types.includes('Files')) {
+        e.preventDefault()
+        e.dataTransfer.dropEffect = 'none'
+    }
+})
+window.addEventListener('drop', e => {
+    if (!e.defaultPrevented) e.preventDefault()
+})
+
+// upload imports files. With a track each file also lands on it, one after another, and each
+// import-and-place is a single undoable edit.
+function upload(files, track = '', start = 0) {
+    if (!files.length) return
+    task(async () => {
+        let r, last = null
+        try {
+            for (const file of files) {
+                r = await api('import', {}, file, track ? {
+                    track,
+                    start
+                } : {})
+                rev = r.Revision
+                if (track) {
+                    const t = r.Project.Tracks.find(t => t.ID === track)
+                    const asset = r.Project.Assets.length - 1
+                    const k = t.Clips.findIndex(c => c.Asset === asset)
+                    last = {
+                        track,
+                        index: k
+                    }
+                    start = t.Clips[k].Start + t.Clips[k].Frames
+                }
+            }
+        } finally {
+            if (last) sel = last
+            preview = ''
+            await update(r || await api('inspect'))
+            if (mobile() && !track) document.body.classList.add('drawer')
+        }
+        message(track ? `Placed ${files.length} on ${trackOf(track).Name}` : `Imported ${files.length} into Media`)
+    })
+}
+
+function relink(i, file) {
+    relinking = -1
+    if (!file) return
+    task(async () => {
+        const r = await api('relink', {}, file, {
+            op: 'relink',
+            index: i
+        })
+        await update(r)
+        message('Relinked ' + p.Assets[i].Name)
+    })
+}
+
+function addAsset(i) {
+    const a = p.Assets[i]
+    const t = p.Tracks.find(t => fits(t, a) && (visual(a) ? t.Kind === 'video' : true))
+    if (!t) return message('Add a ' + (visual(a) ? 'video' : 'audio') + ' track first', 'error')
+    document.body.classList.remove('drawer')
+    insertAsset(i, t, landing(t, current))
+}
+
+function insertAsset(i, t, start) {
+    const a = p.Assets[i]
+    const Frames = Math.min(a.Kind === 'photo' ? 5 * FPS : a.Frames, 90000 - start)
+    edit('insert', {
+        Track: t.ID,
+        Index: 0,
+        Clip: {
+            Asset: i,
+            Frames,
+            Start: start,
+            Gain: 1
+        }
+    }, r => at(r, t.ID, start))
+}
+
+// ---------- commands ----------
 function perform(action) {
-    const c = p[track][index]
+    const c = itemOf(sel)
     if (!c || $('#toolsMenu [data-value="' + action + '"]')?.disabled) return
+    const title = sel.track === 'Titles',
+        here = current - c.Start
     switch (action) {
         case 'inspect':
             $('#inspector').scrollIntoView({
                 block: 'nearest'
-            });
-            $('#inspector input')?.focus();
+            })
+            $('#inspector input')?.focus()
             break
         case 'duplicate':
-            if (track === 'Titles') {
-                edit('title', {
-                    Title: {
-                        ...c,
-                        Start: Math.min(89999, c.Start + c.Frames)
-                    }
-                })
-            } else edit('insert', {
-                Index: index + 1,
-                Clip: track === 'Music' ? {
+            if (title) edit('title', {
+                Title: {
+                    ...c,
+                    Start: Math.min(90000 - c.Frames, c.Start + c.Frames)
+                }
+            })
+            else edit('insert', {
+                Clip: {
                     ...c,
                     Start: c.Start + c.Frames
-                } : c
-            })
+                }
+            }, r => at(r, sel.track, c.Start + c.Frames))
             break
         case 'mute':
             edit('set', {
@@ -464,148 +1031,203 @@ function perform(action) {
                     ...c,
                     Gain: c.Gain ? 0 : 1
                 }
-            });
+            })
             break
         case 'split':
             edit('split', {
-                At: current - offset(track, index)
-            });
+                At: here
+            }, () => ({
+                ...sel,
+                index: sel.index + 1
+            }))
             break
-        default:
-            $('#' + action)?.click()
+        case 'trimStart':
+        case 'trimEnd': {
+            const keep = action === 'trimStart' ? {
+                Start: current,
+                Frames: c.Frames - here
+            } : {
+                Frames: here
+            }
+            if (title) edit('motion', {
+                Title: {
+                    ...c,
+                    ...keep
+                }
+            })
+            else edit('set', {
+                Clip: {
+                    ...c,
+                    ...keep,
+                    In: action === 'trimStart' ? c.In + here : c.In,
+                    Fade: Math.min(c.Fade, Math.floor(keep.Frames / 2))
+                }
+            }, r => at(r, sel.track, keep.Start ?? c.Start))
+            break
+        }
+        case 'earlier':
+        case 'later': {
+            const Start = Math.max(0, c.Start + (action === 'later' ? FPS : -FPS))
+            if (title) edit('motion', {
+                Title: {
+                    ...c,
+                    Start
+                }
+            })
+            else edit('place', {
+                Clip: {
+                    Start
+                }
+            }, r => at(r, sel.track, Start))
+            break
+        }
+        case 'up':
+        case 'down': {
+            const t = neighbour(action === 'up' ? -1 : 1)
+            if (t) edit('place', {
+                Dest: t.ID,
+                Clip: {
+                    Start: c.Start
+                }
+            }, r => at(r, t.ID, c.Start))
+            break
+        }
+        case 'remove':
+            edit('remove')
+            break
     }
 }
 document.addEventListener('keydown', e => {
-    if (e.key === 'Escape') document.body.classList.remove('drawer')
+    if (e.key === 'Escape') {
+        document.body.classList.remove('drawer')
+        if (drag) cancel()
+    }
     if (!p || busy || sheet.open || e.target.closest('input,select,textarea,[role=menu],video') || e.repeat && !e.key.startsWith('Arrow')) return
     let key = e.key.toLowerCase()
     if (e.ctrlKey || e.metaKey) {
-        if (key !== 'z') return;
-        key = 'undo'
+        if (key === 'z') key = e.shiftKey ? 'redo' : 'undo'
+        else if (key === 'y') key = 'redo'
+        else return
     }
-    if (e.altKey) key = 'alt' + key
+    if (e.altKey) key = (e.shiftKey ? 'altshift' : 'alt') + key
     const fn = ({
         ' ': toggle,
         p: () => build('preview'),
         i: () => $('#import').click(),
         undo: () => $('#undo').click(),
+        redo: () => $('#redo').click(),
         '?': () => $('#help').click(),
         s: () => perform('split'),
         m: () => perform('mute'),
+        '[': () => perform('trimStart'),
+        ']': () => perform('trimEnd'),
         delete: () => perform('remove'),
+        backspace: () => perform('remove'),
         d: e.shiftKey ? () => perform('duplicate') : null,
-        enter: e.target.closest('button:not([data-track]),a') ? null : () => perform('inspect'),
+        enter: e.target.closest('button:not([data-clip]),a') ? null : () => perform('inspect'),
         f10: e.shiftKey ? () => $('#tools').click() : null,
-        altarrowleft: () => perform('left'),
-        altarrowright: () => perform('right'),
+        altarrowleft: () => perform('earlier'),
+        altarrowright: () => perform('later'),
+        altarrowup: () => perform('up'),
+        altarrowdown: () => perform('down'),
+        altshiftarrowup: () => sel.track && sel.track !== 'Titles' && moveTrack(sel.track, -1),
+        altshiftarrowdown: () => sel.track && sel.track !== 'Titles' && moveTrack(sel.track, 1),
         arrowleft: () => {
-            seek(current - 1);
+            seek(current - 1)
             follow()
         },
         arrowright: () => {
-            seek(current + 1);
+            seek(current + 1)
             follow()
         }
     })[key]
     if (fn) {
-        e.preventDefault();
+        e.preventDefault()
         fn()
     }
 })
 document.addEventListener('pointerdown', e => {
     if (document.body.classList.contains('drawer') && !e.target.closest('#rail,#drawer')) {
-        document.body.classList.remove('drawer');
+        document.body.classList.remove('drawer')
         e.preventDefault()
     }
 })
 let timer
 window.addEventListener('resize', () => {
-    clearTimeout(timer);
+    clearTimeout(timer)
     timer = setTimeout(() => {
         if (p && $('#tracks')) draw()
     }, 120)
 })
 
-function edit(op, data = {}) {
+// edit sends one command. pick chooses the selection from the result.
+function edit(op, data = {}, pick) {
     task(async () => {
         const r = await api(op, {
             Revision: rev,
-            Track: track,
-            Index: index,
+            Track: sel.track,
+            Index: sel.index,
             ...data
-        });
-        if (op === 'move') index = data.To;
-        if (op === 'insert') {
-            track = data.Track ?? track;
-            index = data.Index ?? index
-        }
-        if (op === 'title') {
-            track = 'Titles';
-            index = r.Project.Titles.length - 1
-        }
-        if (op === 'split') index++;
-        if (mobile() && ['title', 'insert'].includes(op)) document.body.classList.remove('drawer');
-        preview = '';
-        await update(r);
-        if (mobile() && op === 'title') perform('inspect');
-        message(preview ? 'Saved' : 'Saved · build preview to see changes')
+        })
+        if (pick) sel = pick(r)
+        if (mobile() && ['title', 'insert'].includes(op)) document.body.classList.remove('drawer')
+        preview = ''
+        await update(r)
+        if (mobile() && op === 'title') perform('inspect')
+        message(op === 'undo' ? 'Undone' : op === 'redo' ? 'Redone' : 'Saved · build a preview to see the change')
     })
 }
 
 function build(op) {
     task(async () => {
-        message('Rendering ' + op + '…');
+        message('Rendering ' + op + '…')
         const r = await api(op, {
             Revision: rev
-        });
-        preview = movie(r.Output.split('/').pop());
-        await update(r);
-        message(r.Output);
+        })
+        preview = movie(r.Output.split('/').pop())
+        await update(r)
+        message(r.Output)
         $('video').play().catch(() => {})
     })
 }
 
 function inspect() {
     const box = $('#inspector'),
-        c = p[track][index],
-        title = track === 'Titles'
+        c = itemOf(sel),
+        title = sel.track === 'Titles'
     if (!c) {
-        box.innerHTML = '<h2>Inspector</h2><p>Select a timeline item to adjust it. Add a title to animate text.</p>';
+        box.innerHTML = '<h2>Inspector</h2><p>Select a clip to adjust it. Drag clips to move them, drag their edges to trim, and drag a track grip to reorder tracks.</p>'
         return
     }
+    const t = trackOf(sel.track)
     const field = (id, label, n) => `<label>${label}<input id="${id}" type=number step=any value="${n}"></label>`,
         val = id => Number($('#' + id).value),
-        frames = id => Math.round(val(id) * 25)
-    box.innerHTML = `<h2>${title?'Title motion':'Clip settings'}</h2><p class=selection>${esc(c.Text||p.Assets[c.Asset].Name)} · ${track} ${index+1}</p>${title?`<label>Text<input id=text value="${esc(c.Text)}"></label>`:''}<div class=fields>${track==='Video'?'':field('start','Start (s)',c.Start/25)}${title?'':field('in','Source in (s)',c.In/25)}${field('length','Duration (s)',c.Frames/25)}${title?`<label>Easing<select id=ease><option>smooth</option><option>linear</option></select></label>`:field('gain','Volume %',c.Gain*100)+field('fade','Fade in/out (s)',c.Fade/25)}</div>
- ${title?`<small>From → To · X, Y and opacity 0–1</small><div class=fields>${['X','Y','Scale','Opacity'].map(k=>['From','To'].map(d=>field(d+k,d+' '+k,c[d][k])).join('')).join('')}</div>`:`<div class=row><button id=left ${index?'':'disabled'}>← Earlier</button><button id=right ${index+1<p[track].length?'':'disabled'}>Later →</button></div><div class=fields>${field('at','Split after (s)',c.Frames/50)}<button id=split>Split</button></div>`}
+        frames = id => Math.round(val(id) * FPS)
+    const others = title ? [] : p.Tracks.filter(o => fits(o, p.Assets[c.Asset]))
+    box.innerHTML = `<h2>${title?'Title motion':'Clip settings'}</h2><p class=selection>${esc(nameOf(sel,c))} · ${title?'Titles':esc(t.Name)}</p>${title?`<label>Text<input id=text value="${esc(c.Text)}"></label>`:''}<div class=fields>${field('start','Start (s)',c.Start/FPS)}${title?'':field('in','Source in (s)',c.In/FPS)}${field('length','Duration (s)',c.Frames/FPS)}${title?`<label>Easing<select id=ease><option>smooth</option><option>linear</option></select></label>`:field('gain','Volume %',+(c.Gain*100).toFixed(1))+field('fade','Fade in/out (s)',c.Fade/FPS)}</div>
+ ${title?`<small>From → To · X, Y and opacity 0–1</small><div class=fields>${['X','Y','Scale','Opacity'].map(k=>['From','To'].map(d=>field(d+k,d+' '+k,c[d][k])).join('')).join('')}</div>`:`<label>Track<select id=dest>${others.map(o=>`<option value="${o.ID}">${esc(o.Name)}</option>`).join('')}</select></label><div class=fields>${field('at','Split after (s)',+(c.Frames/50).toFixed(2))}<button id=split>Split</button></div>`}
  <div class=row><button id=apply class=primary>Apply</button><button id=remove>Remove</button></div>`
     $('#remove').onclick = () => edit('remove')
     if (title) $('#ease').value = c.Ease
     else {
+        $('#dest').value = t.ID
         $('#split').onclick = () => edit('split', {
             At: frames('at')
-        })
-        for (const [id, d] of [
-                ['left', -1],
-                ['right', 1]
-            ]) $('#' + id).onclick = () => {
-            const Index = index;
-            edit('move', {
-                Index,
-                To: index + d
-            })
-        }
+        }, () => ({
+            ...sel,
+            index: sel.index + 1
+        }))
     }
     $('#apply').onclick = () => {
         const Frames = frames('length'),
-            Start = track === 'Video' ? 0 : frames('start')
+            Start = frames('start')
         const pose = d => ({
             X: val(d + 'X'),
             Y: val(d + 'Y'),
             Scale: val(d + 'Scale'),
             Opacity: val(d + 'Opacity')
         })
-        if (title) edit('motion', {
+        if (title) return edit('motion', {
             Title: {
                 Text: $('#text').value,
                 Frames,
@@ -615,16 +1237,27 @@ function inspect() {
                 To: pose('To')
             }
         })
-        else edit('set', {
-            Clip: {
-                ...c,
-                Frames,
-                Start,
-                In: frames('in'),
-                Gain: val('gain') / 100,
-                Fade: frames('fade')
-            }
-        })
+        const dest = $('#dest').value
+        const next = {
+            ...c,
+            Frames,
+            Start,
+            In: frames('in'),
+            Gain: val('gain') / 100,
+            Fade: frames('fade')
+        }
+        if (dest !== t.ID) {
+            if (Frames !== c.Frames || next.In !== c.In || next.Gain !== c.Gain || next.Fade !== c.Fade) return message('Apply the clip settings first, then change the track', 'error')
+            return edit('place', {
+                Dest: dest,
+                Clip: {
+                    Start
+                }
+            }, r => at(r, dest, Start))
+        }
+        edit('set', {
+            Clip: next
+        }, r => at(r, t.ID, Start))
     }
 }
 task(home)

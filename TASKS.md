@@ -1,3 +1,13 @@
+# Multitrack editor (December 2026)
+
+Verified on the cloud test machine with Go 1.27.5, FFmpeg 6.1 and headless Chromium from the @sparticuz/chromium npm package, driven by puppeteer-core. Inputs are synthetic test patterns, tones, a WAV and a PNG.
+
+- [x] go vet and go test: timeline operations (ripple insert, place between tracks, overlap and wrong-kind refusal, track add/order/mute/remove), version 1 conversion, undo/redo with redo cleared by a new edit, a separate revision leaving the main cut alone, plus the earlier origin, scope and history tests.
+- [x] CLI render with two overlapping video tracks, a gap and an audio track: the top track covers the lower one, the lower one shows once the top clip ends, the gap is black. 1280×720, 175 frames, audio 7.000 s.
+- [x] node tests/editor.mjs (set CHROMIUM and PUPPETEER): new project → synthetic desktop drop of an MP4 onto Video 1 (landing marker shown first, imported and placed in one step), WAV refused on a video track (red marker, nothing imported), WAV dropped onto Audio 1, two files dropped into the media list, Add track, photo dragged from the media list onto Video 2, real mouse drag of a clip from Video 1 to Video 2, refused drag of a silent photo onto an audio track (no save), right-edge trim, track reorder by grip, Ctrl+Z and Ctrl+Shift+Z, split and mute from the keyboard, lower third, restart and reopen with an identical revision, export checked with ffprobe (1280×720, frame count equal to the cut, 48 kHz AAC). Then at 390×844 with real touch input: a swipe scrolls and moves nothing, press-hold-drag moves a clip, Undo, no sideways overflow.
+- [ ] Simulated, not physical: desktop file drops are DragEvents carrying File objects made from the test media, because a headless browser has no file manager. Check a real drag from Dolphin or Files, a real phone and Firefox.
+- [ ] The app mark was drawn without the reference image (the cloud machine couldn't reach esotericarchives.com). Compare web/seal.svg with Agrippa's seal and correct it.
+
 # First Linux pass
 
 Verified on Debian 13 amd64 with Go 1.27.5, FFmpeg/ffprobe 7.1.5 and headless Chromium 156.0.8078.79 in a fresh temporary HOME. All inputs are synthetic. No user footage, credentials or live user machines were used in tests.
@@ -9,7 +19,7 @@ Verified on Debian 13 amd64 with Go 1.27.5, FFmpeg/ffprobe 7.1.5 and headless Ch
 - [x] CLI inspected the browser project and trimmed the second clip to 30 frames from source frame 5. Browser reload showed 1.2 s and the new revision. Preview measured 640×360, 130 frames, 5.200 s with matching AAC.
 - [x] Created an external project with a PNG, opened it through the scoped server and exported 720×1280, 25 frames, 1.000 s with silent AAC. The JSON remained byte-identical and no default-root copy appeared.
 
-Run python tests/verify.py to check the included MP4. Running python tests/browser.py requires Python Playwright and /usr/bin/chromium for QA only. It generates new inputs and refreshes the evidence files. Run it in a disposable checkout with the binary built. It leaves its test home under the system temporary directory for inspection.
+Run python tests/verify.py to check the included MP4. The Python Playwright browser tests of this pass were replaced by the Node tests described under "Multitrack editor".
 
 ## Unverified / future work
 
@@ -34,7 +44,7 @@ Use ~/Projects/RayCut by default, or deliberately choose a library with RAYCUT_R
 ### Redesign verification
 
 - The comparison uses the previous master c03b2f0 and the new editor on the same flower footage. See evidence/before-desktop.png, after-desktop.png, before-phone.png, after-phone.png and tools-{desktop,phone}.png. The source is MDN's CC0 flower.mp4, cut into three four-second variations with an added synthetic tone.
-- Run python tests/layout.py /path/to/flower.mp4 after building. It starts ./raycut with a fresh HOME and a test RAYCUT_ROOT, creates a project, imports the clips and WAV, adds a lower third, renders and plays the preview, then restarts the app for touch testing. It checks both desktop right-click and phone Clip tools, split, undo, trim, export and reopening a CLI edit. The phone pass also imports an additional audio file. Both exports measured 1280×720, 275 frames, 11.000 seconds at 25 fps with 48 kHz AAC. The desktop pass checks keyboard undo and reordering.
+- At the time, python tests/layout.py (since replaced) checked desktop right-click and phone Clip tools, split, undo, trim, export and reopening a CLI edit; both exports measured 1280×720, 275 frames, 11.000 seconds at 25 fps with 48 kHz AAC.
 - Chromium at 1440×940 and touch emulation at 390×844. Additional ribbon and page overflow checks at 320×620, 360×740, 768×1024 and 844×390. No physical phone, other browser, SolDrive sync, Anchor, Raygent or remote sharing verified. The configured root was a local test directory only.
 
 ## Manual source updates
