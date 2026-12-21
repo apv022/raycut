@@ -7,6 +7,7 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"regexp"
 	"strconv"
 	"strings"
 )
@@ -17,7 +18,8 @@ import (
 //
 //   - Homelab itself, at http://raycut.localhost:<port>/
 //   - my other devices, through their own Sol daemon and an authenticated device session, at
-//     http://raycut.<label>.paired-app.localhost:<port>/ (the app declares paired_ui).
+//     http://raycut.<label>.paired-app.localhost:<port>/ or an explicitly assigned
+//     https://raycut.apps.<device>.sol/ (the app declares paired_ui).
 //
 // Sol sets Sol-Self, Sol-Person and Sol-Device from the verified session and drops whatever a
 // browser sent. RayCut accepts only requests Sol marks as one of my own devices, only from the
@@ -39,10 +41,17 @@ func pairedOrigin(id string, port int) string {
 	return fmt.Sprintf("http://%s.%x.paired-app.localhost:%d", solApp, sum[:8], port)
 }
 
+// Validate only the format of an operator-supplied entry. Requests always
+// require an exact match in g.origins, never a pattern or suffix match.
+var namedSolOrigin = regexp.MustCompile(`^https://raycut\.apps\.[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?\.sol$`)
+
 func checkOrigin(o string) string {
+	if namedSolOrigin.MatchString(o) {
+		return o
+	}
 	u, e := url.Parse(o)
 	check(e == nil && u.Scheme == "http" && u.Port() != "" && u.Path == "" && u.RawQuery == "" && u.User == nil && strings.HasSuffix(u.Hostname(), ".localhost") && strings.HasPrefix(u.Hostname(), solApp+"."),
-		"origins look like http://raycut.localhost:7777 or http://raycut.<label>.paired-app.localhost:7777, not "+o)
+		"origins look like http://raycut.localhost:7777, http://raycut.<label>.paired-app.localhost:7777 or https://raycut.apps.<device>.sol, not "+o)
 	return u.Scheme + "://" + u.Host
 }
 
@@ -75,7 +84,11 @@ func serveSol(flags []string) {
 	for _, o := range sc.Origins {
 		o = checkOrigin(o)
 		g.origins[o] = true
-		g.hosts[strings.TrimPrefix(o, "http://")] = true
+		// Sol forwards named HTTPS sites with Host peer. Never add the
+		// external name to the accepted back-end hosts.
+		if host, ok := strings.CutPrefix(o, "http://"); ok {
+			g.hosts[host] = true
+		}
 	}
 	for _, d := range sc.Devices {
 		check(d != "", "empty device ID")

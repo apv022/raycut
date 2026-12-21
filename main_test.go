@@ -14,6 +14,7 @@ func TestLocalOnly(t *testing.T) {
 		host, origin string
 		code         int
 	}{
+		{"127.0.0.1:42", "https://raycut.apps.homelab.sol", 403},
 		{"evil", "http://evil", 403}, {"127.0.0.1:42", "https://evil", 403}, {"127.0.0.1:42", "", 403}, {"127.0.0.1:42", "http://127.0.0.1:42", 400},
 	} {
 		r := httptest.NewRequest("POST", "http://"+v.host+"/command", nil)
@@ -29,7 +30,8 @@ func TestLocalOnly(t *testing.T) {
 func TestSolGate(t *testing.T) {
 	home := "http://raycut.localhost:7777"
 	paired := pairedOrigin("DEVICE", 7777)
-	g := gate{sol: true, hosts: map[string]bool{"peer": true, "raycut.localhost:7777": true}, origins: map[string]bool{home: true, paired: true}, devices: map[string]bool{}}
+	named := checkOrigin("https://raycut.apps.homelab.sol")
+	g := gate{sol: true, hosts: map[string]bool{"peer": true, "raycut.localhost:7777": true}, origins: map[string]bool{home: true, paired: true, named: true}, devices: map[string]bool{}}
 	req := func(method, host, origin string, sol map[string]string) *http.Request {
 		r := httptest.NewRequest(method, "http://x/command", nil)
 		r.Host = host
@@ -49,6 +51,12 @@ func TestSolGate(t *testing.T) {
 		want bool
 	}{
 		{req("POST", "peer", paired, me), true},
+		{req("POST", "peer", named, me), true},
+		{req("POST", "peer", named, nil), false},
+		{req("POST", "peer", "https://raycut.apps.other.sol", me), false},
+		{req("POST", "peer", named+".example.com", me), false},
+		{req("POST", "raycut.localhost:7777", named, me), false},
+		{req("POST", "raycut.apps.homelab.sol", named, me), false},
 		{req("POST", "raycut.localhost:7777", home, me), true},
 		{req("GET", "peer", "", me), true},
 		{req("POST", "peer", paired, nil), false},                                                     // no Sol caller: not through Sol
@@ -62,6 +70,20 @@ func TestSolGate(t *testing.T) {
 			t.Fatalf("%s %s %s %v: got %v (%s)", c.r.Method, c.r.Host, c.r.Header.Get("Origin"), c.r.Header, got, g.check(c.r))
 		}
 	}
+	for _, field := range []string{"Origin", "Sec-Fetch-Site", "X-RayCut", "Sol-Person", "Sol-Device", "Sol-Self"} {
+		r := req("POST", "peer", named, me)
+		r.Header.Del(field)
+		if g.check(r) == "" {
+			t.Errorf("named POST accepted without %s", field)
+		}
+	}
+	for _, site := range []string{"cross-site", "same-site", "none"} {
+		r := req("POST", "peer", named, me)
+		r.Header.Set("Sec-Fetch-Site", site)
+		if g.check(r) == "" {
+			t.Errorf("named POST accepted from %s", site)
+		}
+	}
 	g.devices["LAPTOP"] = true
 	if g.check(req("POST", "peer", paired, map[string]string{"Sol-Self": "1", "Sol-Person": "P", "Sol-Device": "TABLET"})) == "" {
 		t.Fatal("accepted a device outside the list")
@@ -71,6 +93,24 @@ func TestSolGate(t *testing.T) {
 	}
 	if !regexp.MustCompile(`^http://raycut\.[0-9a-f]{16}\.paired-app\.localhost:7777$`).MatchString(pairedOrigin("x", 7777)) {
 		t.Fatal(pairedOrigin("x", 7777))
+	}
+}
+func TestSolOriginConfig(t *testing.T) {
+	for _, v := range []string{"http://raycut.localhost:7777", pairedOrigin("DEVICE", 7777), "https://raycut.apps.lab-0123456789abcdef.sol"} {
+		if checkOrigin(v) != v {
+			t.Fatal(v)
+		}
+	}
+	const alias = "https://raycut.apps.homelab.sol"
+	for _, v := range []string{"https://*.apps.homelab.sol", "https://raycut.apps.*.sol", "https://gitbox.apps.homelab.sol", "https://raycut.apps.-lab.sol", "https://raycut.apps.lab.sub.sol", "https://raycut.apps..sol", "https://raycut.apps.lab-.sol", "http://raycut.apps.homelab.sol", "https://user@raycut.apps.homelab.sol", alias + ":443", alias + "/", alias + "?a", alias + "#fragment", alias + ".evil.example"} {
+		t.Run(v, func(t *testing.T) {
+			defer func() {
+				if recover() == nil {
+					t.Errorf("accepted %q", v)
+				}
+			}()
+			checkOrigin(v)
+		})
 	}
 }
 func TestScopeAndHistory(t *testing.T) {

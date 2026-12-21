@@ -128,6 +128,21 @@ Then add a Sol section to ~/.config/raycut/config.json on Homelab and restart th
 
 sol-origin assumes Sol's usual UI port 7777; pass the port as a second argument if a device uses another. Each device opens RayCut from its Sol Apps list (RayCut · Homelab), at the paired origin above. In the editor the project folders are labelled as folders on Homelab, and the folder picker only browses the Workspaces. Renders run on Homelab. Without a Sol section RayCut refuses to start in this mode rather than guess.
 
+### Named HTTPS app links
+
+If Sol assigns a link such as `https://raycut.apps.homelab.sol`, **append that exact origin** to the existing `Sol.Origins` array on the host. Keep the localhost entries, device IDs and other settings. Use the lowercase origin only, without a slash, port or path. A different device label, including a long fallback name, needs its own entry. Only add addresses that Sol assigned to this app.
+
+Sol 0.3.27 passes the browser origin over the authenticated peer route. It does not supply a separate trusted alias to RayCut. The host cannot infer it from the display name or device ID. A missing entry can leave the header visible while the editor module and project list are refused. The standalone server remains loopback-only.
+
+For an existing source installation, run `"$HOME/.local/bin/raycut" update` on the host first. Edit `${XDG_CONFIG_HOME:-$HOME/.config}/raycut/config.json` as above, then regenerate and reinstall the launcher to restart the hosted process:
+
+```sh
+"$HOME/.local/bin/raycut" sol-app "$HOME/raycut-sol-app" &&
+sol app install "$HOME/raycut-sol-app"
+```
+
+Reload the assigned link on the other device. No changes to Sol, device permissions or the project folder are required.
+
 ## Agents on the same cut
 
 Agents (Duet, Codex, Raygent or any terminal agent) work on the same project folders through the CLI. The project JSON is the source of truth; FFmpeg only inspects and renders. The [raycut-video skill](skills/raycut-video/SKILL.md) is the workflow: pick the project with `raycut list`, read VIDEO.md, `raycut PROJECT revise NAME` for a separate revision, edit it with `raycut --cut NAME PROJECT edit JSON`, `validate`, `preview`, and note the revision and preview in VIDEO.md. Edits carry the revision they were based on, so a change made meanwhile is refused instead of overwritten. In the editor the cut menu lists revisions; open one to review it and choose **Use as main cut** if you want it (the old main cut stays in undo). `raycut skill` prints the skill that matches the installed binary.

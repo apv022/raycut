@@ -17,6 +17,7 @@ import (
 	"bufio"
 	"encoding/json"
 	"fmt"
+	"io"
 	"net"
 	"net/http"
 	"os"
@@ -27,6 +28,7 @@ import (
 
 	sold "github.com/apv022/sol/internal/daemon"
 	"github.com/apv022/sol/internal/faultnet"
+	"github.com/apv022/sol/internal/identity"
 )
 
 func TestRayCutHosted(t *testing.T) {
@@ -74,8 +76,9 @@ func TestRayCutHosted(t *testing.T) {
 		return m["OnMyOtherDevices"]
 	}
 	laptopOrigin, phoneOrigin := originFor(laptop), originFor(phone)
+	const named = "https://raycut.apps.homelab.sol"
 	conf, _ := json.Marshal(map[string]any{"Root": lib, "Sol": map[string]any{
-		"Origins": []string{hostOrigin, laptopOrigin, phoneOrigin},
+		"Origins": []string{hostOrigin, laptopOrigin, phoneOrigin, named},
 		"Devices": []string{host.DeviceID(), laptop.DeviceID()},
 		"Place":   "Homelab"}})
 	must := func(err error) {
@@ -133,6 +136,55 @@ func TestRayCutHosted(t *testing.T) {
 	code, body := ui(t, laptop, app, "POST", "/command", laptopOrigin, `{"Op":"list"}`, same)
 	if code != 200 || !strings.Contains(body, `"Beach day"`) || !strings.Contains(body, `"Hosted": true`) || !strings.Contains(body, `"Place": "Homelab"`) {
 		t.Fatalf("list from Laptop: %d %s", code, body)
+	}
+	// Start at the authenticated transport used by pairedUIFor, without a
+	// system TUN or DNS configuration. Sol supplies all identity headers.
+	ref, err := identity.ParseID(host.DeviceID())
+	must(err)
+	peerRequest := func(d *sold.Daemon, method, path, origin string) (int, string) {
+		t.Helper()
+		ss, ok := d.Sessions.Session(ref)
+		if !ok {
+			t.Fatal("missing paired session")
+		}
+		var payload io.Reader
+		if method == http.MethodPost {
+			payload = strings.NewReader(`{"Op":"list"}`)
+		}
+		req, err := http.NewRequest(method, "http://peer/p/paired-app-ui/raycut"+path, payload)
+		must(err)
+		if origin != "" {
+			req.Header.Set("Origin", origin)
+			req.Header.Set("Sec-Fetch-Site", "same-origin")
+		}
+		if method == http.MethodPost {
+			req.Header.Set("X-RayCut", "1")
+		}
+		resp, err := ss.HTTPClient().Do(req)
+		must(err)
+		defer resp.Body.Close()
+		data, err := io.ReadAll(resp.Body)
+		must(err)
+		return resp.StatusCode, string(data)
+	}
+	if code, body := peerRequest(laptop, "GET", "/", ""); code != 200 || !strings.Contains(body, "RayCut") {
+		t.Fatalf("peer index: %d", code)
+	}
+	// Chromium sends Origin on module loads before it can request the list.
+	if code, body := peerRequest(laptop, "GET", "/web/editor.js", named); code != 200 || len(body) == 0 {
+		t.Fatalf("named module: %d", code)
+	}
+	if code, body := peerRequest(laptop, "GET", "/web/editor.js", "https://raycut.apps.other.sol"); code != 403 {
+		t.Fatalf("unassigned module origin: %d %s", code, body)
+	}
+	if code, body := peerRequest(laptop, "POST", "/command", named); code != 200 || !strings.Contains(body, `"Beach day"`) || !strings.Contains(body, `"Hosted": true`) {
+		t.Fatalf("named list: %d %s", code, body)
+	}
+	if code, body := peerRequest(laptop, "POST", "/command", "https://raycut.apps.other.sol"); code != 403 || !strings.Contains(body, "wrong origin") {
+		t.Fatalf("unassigned alias: %d %s", code, body)
+	}
+	if code, body := peerRequest(phone, "POST", "/command", named); code != 403 || !strings.Contains(body, "not allowed") {
+		t.Fatalf("unlisted device at named origin: %d %s", code, body)
 	}
 	q := "?project=" + strings.ReplaceAll(project, " ", "%20")
 	code, body = ui(t, laptop, app, "POST", "/command"+q, laptopOrigin, `{"Op":"rename","Name":"Beach day, edited on Laptop"}`, same)

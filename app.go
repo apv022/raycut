@@ -158,6 +158,14 @@ func (g gate) check(r *http.Request) string {
 		}
 	}
 	origin := r.Header.Get("Origin")
+	if g.sol && strings.HasPrefix(origin, "https://") {
+		if r.Host != "peer" || len(r.Header.Values("Origin")) != 1 {
+			return "wrong origin"
+		}
+		if r.Method != "GET" && r.Method != "HEAD" && (r.Header.Get("Sec-Fetch-Site") != "same-origin" || len(r.Header.Values("Sec-Fetch-Site")) != 1) {
+			return "same-origin fetch required"
+		}
+	}
 	if origin != "" && !g.origins[origin] {
 		return "wrong origin"
 	}
