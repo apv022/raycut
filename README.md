@@ -162,3 +162,9 @@ MP4/MOV/WebM, PNG/JPEG and WAV/MP3/M4A are accepted subject to decoder support. 
 [HyperFrames](https://github.com/heygen-com/hyperframes/blob/main/packages/core/src/runtime/previewSeek.ts) inspired seeking to an absolute composition time. [SceneFlow](https://github.com/pitso4u/SceneFlow/blob/main/index.html) informed the vanilla timeline inspector. [Inkstone](https://github.com/RasputinKaiser/inkstone) informed the shared edit document, history and revision receipts. [vflow](https://github.com/nerveband/vflow) informed post-render probing. [Vikado](https://github.com/koneb71/vikado) informed compiling bounded keyframes to FFmpeg expressions. [shotcut-mcp](https://github.com/NoBanks/shotcut-mcp) inspired handing an editable project back after agent edits. These six projects are design references only. RayCut's shell also draws on T3 Code and Raygent. The app mark is a line drawing after the Seal of Mercury in Agrippa's *Three Books of Occult Philosophy* (book II), web/seal.svg, with a reduced 16 px favicon in web/seal-small.svg. The local web/kit subset comes from [APV UI Kit v1](https://github.com/apv022/ui-kit/tree/4d00d0a2aae6a279055fbf35d90256897950159c/ui), © 2026 APV, [MIT](web/kit/LICENSE). It includes tokens, reset, base, layout, action and overlay styles, the toolbar rule, selected icons and the menu module. The redesign screenshots use [MDN's CC0 flower clip](https://interactive-examples.mdn.mozilla.net/media/cc0-videos/flower.mp4). The saved example remains synthetic.
 
 See [test results and limits](TASKS.md), [Projects](evidence/projects.png), [the CLI edit](evidence/cli-edit.png) and [the exported sample](evidence/morning.mp4).
+
+## License
+
+RayCut is licensed under the [GNU Affero General Public License v3.0](LICENSE)
+(AGPL-3.0). The UI kit files in `web/kit/` keep their [MIT license](web/kit/LICENSE), and the flower clip in
+the redesign screenshots stays CC0.
