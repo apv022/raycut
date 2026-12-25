@@ -11,6 +11,7 @@ import (
 )
 
 type Job struct {
+	Frame, Frames                       int
 	ID, Revision, State, Current, Error string
 	Total                               int
 	Completed                           []Delivery
@@ -98,8 +99,11 @@ func worker(id string) {
 	p, _ := loadHistory(j.Revision)
 	p.ready()
 	j.State = "running"
+	j.Frames = p.Length()
+	renderProgress = func(n int) { j.Frame = n; j.save() }
 	for _, v := range p.Variants {
 		must(ctx.Err())
+		j.Frame = 0
 		j.Current = v.Platform
 		j.save()
 		j.Completed = append(j.Completed, deliver(p, j.Revision, v))

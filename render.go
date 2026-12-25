@@ -1,6 +1,7 @@
 package main
 
 import (
+	"bufio"
 	"bytes"
 	"context"
 	"encoding/json"
@@ -15,6 +16,7 @@ import (
 
 // Only dedicated worker processes replace this context.
 var renderContext = context.Background()
+var renderProgress func(int)
 
 func tool(bin string, args ...string) []byte {
 	ctx, cancel := context.WithTimeout(renderContext, 15*time.Minute)
@@ -191,7 +193,29 @@ func renderVariant(p Project, id, op string, v Variant) string {
 	must(e)
 	must(script.Close())
 	args = append(args, "-filter_complex_script", script.Name(), "-map", last, "-map", "[sound]", "-r", "25", "-c:v", "libx264", "-threads", "3", "-preset", "veryfast", "-crf", "19", "-pix_fmt", "yuv420p", "-c:a", "aac", "-movflags", "+faststart", "-t", sec(total), "-y", tmp.Name())
-	tool("ffmpeg", args...)
+	if renderProgress == nil {
+		tool("ffmpeg", args...)
+	} else {
+		ctx, cancel := context.WithTimeout(renderContext, 15*time.Minute)
+		defer cancel()
+		cmd := exec.CommandContext(ctx, "ffmpeg", append([]string{"-progress", "pipe:1", "-nostats"}, args...)...)
+		var errors bytes.Buffer
+		cmd.Stderr = &errors
+		pipe, e := cmd.StdoutPipe()
+		must(e)
+		must(cmd.Start())
+		scan := bufio.NewScanner(pipe)
+		for scan.Scan() {
+			if s, ok := strings.CutPrefix(scan.Text(), "frame="); ok {
+				n, _ := strconv.Atoi(strings.TrimSpace(s))
+				renderProgress(n)
+			}
+		}
+		if e = cmd.Wait(); e != nil {
+			panic(fmt.Sprintf("render: %v %.800s", e, errors.String()))
+		}
+		must(scan.Err())
+	}
 	a := probe(tmp.Name(), ".mp4")
 	check(a.Audio && a.Kind == "video" && a.Frames >= total-1 && a.Frames <= total+1, "render failed duration/audio verification")
 	out := "exports/" + op + "-" + id[:12] + "-" + filepath.Base(tmp.Name())

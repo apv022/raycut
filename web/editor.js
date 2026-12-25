@@ -1455,7 +1455,7 @@ function watchJob() {
             if ($('#jobState')) {
                 $('#jobState').textContent = [
                     j.State,
-                    j.Current,
+                    j.Current && `${j.Current} · ${j.Frame} / ${j.Frames} frames`,
                     j.Error,
                     ...(j.Completed || []).map(
                         (d) => d.Variant.Platform + ' · ' + d.Levels.join(' · ') + (d.PeakWarning ? ' · Check peaks' : ''),

@@ -2,6 +2,7 @@ package main
 
 import (
 	"os"
+	"slices"
 	"strings"
 )
 
@@ -18,7 +19,7 @@ func capabilities() any {
 }
 
 // Staged file names resolve only below assets/. Only the local CLI may read them.
-func staged(c Command) Asset {
+func (files *additions) staged(c Command) Asset {
 	check(cli && folder(c.Name) && hashRE.MatchString(c.SHA256), "provide a staged basename and SHA256 via CLI")
 	dir("assets")
 	file := "assets/" + c.Name
@@ -26,13 +27,13 @@ func staged(c Command) Asset {
 	f, e := os.Open(file)
 	must(e)
 	defer f.Close()
-	a := ingest(c.Name, f)
+	a := files.ingest(c.Name, f)
 	check(a.File[:64] == c.SHA256, "staged media digest mismatch")
 	a.Source = c.Source
 	return a
 }
 
-func (p *Project) propose(c Command, base string) {
+func (p *Project) propose(c Command, base string, files *additions) {
 	check(c.API == 1 && c.Revision == base && len(c.Steps) > 0 && len(c.Steps) <= 256, "API 1 needs Revision and 1–256 steps")
 	check(c.Name != "", "name the proposed cut")
 	dest := cutFile(c.Name)
@@ -49,15 +50,15 @@ func (p *Project) propose(c Command, base string) {
 	p.Parent = ""
 	p.Proposal = &key
 	for _, step := range c.Steps {
-		check(len(step.Steps) == 0 && strings.Contains(" "+edits+" ", " "+step.Op+" ") && !strings.ContainsAny(step.Op, " "), "unsupported proposal step")
+		check(len(step.Steps) == 0 && slices.Contains(strings.Fields(edits), step.Op) && (step.API == 0 || step.API == 1), "unsupported proposal step")
 		switch step.Op {
 		case "rename":
 			p.Name = step.Name
 		case "import":
-			p.Assets = append(p.Assets, staged(step))
+			p.Assets = append(p.Assets, files.staged(step))
 		case "relink":
 			check(step.Index >= 0 && step.Index < len(p.Assets), "unknown asset")
-			p.Assets[step.Index] = staged(step)
+			p.Assets[step.Index] = files.staged(step)
 		default:
 			p.edit(step)
 		}

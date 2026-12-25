@@ -91,6 +91,8 @@ func run(c Command, cut, name string, r io.Reader) (res Result) {
 	if cut != "" {
 		dir("revisions")
 	}
+	var files additions
+	defer files.abort()
 	doc := cutFile(cut)
 	var p Project
 	if c.Op == "init" {
@@ -107,6 +109,9 @@ func run(c Command, cut, name string, r io.Reader) (res Result) {
 		p.validate()
 		old := encode(p)
 		id := hash(old)
+		if c.API == 1 && c.Op != "inspect" && c.Op != "validate" && c.Op != "job" && c.Op != "cancel" && c.Op != "compare" {
+			check(c.Revision != "", "API 1 edits require Revision")
+		}
 		check(c.Revision == "" || c.Revision == id, "project changed, reload before editing")
 		switch c.Op {
 		case "queue":
@@ -127,7 +132,8 @@ func run(c Command, cut, name string, r io.Reader) (res Result) {
 		case "inspect":
 		case "propose":
 			check(cut == "", "propose against main")
-			p.propose(c, id)
+			p.propose(c, id, &files)
+			files = nil
 			cut = c.Name
 		case "compare":
 			q, _ := loadHistory(c.Name)
@@ -192,7 +198,7 @@ func run(c Command, cut, name string, r io.Reader) (res Result) {
 			case "rename":
 				p.Name = c.Name
 			case "import":
-				p.Assets = append(p.Assets, ingest(name, r))
+				p.Assets = append(p.Assets, files.ingest(name, r))
 				if c.Track != "" {
 					t := p.track(c.Track)
 					check(c.Clip.Start >= 0 && c.Clip.Start < maxFrames, "drop inside the first hour")
@@ -202,7 +208,7 @@ func run(c Command, cut, name string, r io.Reader) (res Result) {
 				}
 			case "relink":
 				check(c.Index >= 0 && c.Index < len(p.Assets), "unknown asset")
-				a := ingest(name, r)
+				a := files.ingest(name, r)
 				for _, t := range p.Tracks {
 					for _, v := range t.Clips {
 						if v.Asset == c.Index {
@@ -222,6 +228,7 @@ func run(c Command, cut, name string, r io.Reader) (res Result) {
 			p.Parent = keep(old)
 			p.validate()
 			save(doc, encode(p))
+			files = nil
 			writeRedo(cut, nil)
 		}
 	}

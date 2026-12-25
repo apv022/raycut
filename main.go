@@ -90,7 +90,17 @@ func save(name string, b []byte) {
 	must(f.Close())
 	must(os.Rename(f.Name(), name))
 }
-func ingest(name string, r io.Reader) Asset {
+
+// Keep a receipt only for files linked by this transaction. A failed operation
+// can never delete a preexisting, deduplicated asset or export.
+type additions []string
+
+func (files *additions) abort() {
+	for _, path := range *files {
+		os.Remove(path)
+	}
+}
+func (files *additions) ingest(name string, r io.Reader) Asset {
 	check(filepath.Base(name) == name, "use a filename inside the project")
 	ext := strings.ToLower(filepath.Ext(name))
 	check(mediaRE.MatchString(hash(nil)+ext), "choose MP4, MOV, WebM, PNG, JPG, WAV, MP3 or M4A")
@@ -118,6 +128,7 @@ func ingest(name string, r io.Reader) Asset {
 		verify(dest)
 	} else {
 		must(e)
+		*files = append(*files, dest)
 	}
 	return a
 }

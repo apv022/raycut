@@ -69,7 +69,8 @@ type Delivery struct {
 	PeakWarning             bool
 }
 
-func publish(file string, b []byte) {
+func (files *additions) publish(file string, b []byte) {
+	check(len(b) > 0, "empty export")
 	f, e := os.CreateTemp("scratch", "sidecar")
 	must(e)
 	defer os.Remove(f.Name())
@@ -77,9 +78,12 @@ func publish(file string, b []byte) {
 	must(e)
 	must(f.Close())
 	must(os.Link(f.Name(), file))
+	*files = append(*files, file)
 }
 func deliver(p Project, id string, v Variant) Delivery {
 	out := renderVariant(p, id, v.Platform, v)
+	files := additions{out}
+	defer files.abort()
 	base := strings.TrimSuffix(out, ".mp4")
 	wh := sizes[v.Platform]
 	d := Delivery{Variant: v, Revision: id, Movie: out, Poster: base + ".jpg", Width: wh[0], Height: wh[1], Frames: p.Length(), Audio: true}
@@ -91,11 +95,12 @@ func deliver(p Project, id string, v Variant) Delivery {
 	d.Levels = regexp.MustCompile(`(?:mean|max)_volume: [-.0-9]+ dB`).FindAllString(string(log), -1)
 	check(len(d.Levels) == 2, "audio analysis failed")
 	d.PeakWarning = strings.Contains(string(log), "max_volume: 0.0 dB")
-	publish(d.Poster, tool("ffmpeg", "-v", "error", "-ss", sec(v.Poster), "-i", out, "-frames:v", "1", "-threads", "1", "-f", "image2pipe", "-vcodec", "mjpeg", "-"))
+	files.publish(d.Poster, tool("ffmpeg", "-v", "error", "-ss", sec(v.Poster), "-i", out, "-frames:v", "1", "-threads", "1", "-f", "image2pipe", "-vcodec", "mjpeg", "-"))
 	if cues := p.captions(); len(cues) > 0 {
-		publish(base+".srt", subtitleFile(cues, false))
-		publish(base+".vtt", subtitleFile(cues, true))
+		files.publish(base+".srt", subtitleFile(cues, false))
+		files.publish(base+".vtt", subtitleFile(cues, true))
 	}
-	publish(base+".json", encode(d))
+	files.publish(base+".json", encode(d))
+	files = nil
 	return d
 }

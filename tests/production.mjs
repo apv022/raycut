@@ -1,7 +1,7 @@
 // Synthetic local CLI production workflow. No network or user library.
 import { join } from 'node:path'
 import { spawnSync, execFileSync } from 'node:child_process'
-import { readFileSync, writeFileSync, copyFileSync, symlinkSync, renameSync } from 'node:fs'
+import { readdirSync, readFileSync, writeFileSync, copyFileSync, symlinkSync, renameSync } from 'node:fs'
 import { createHash } from 'node:crypto'
 import * as t from './lib.mjs'
 const HOME = t.home('production'),
@@ -63,6 +63,8 @@ const request = {
 for (const Name of ['../screen.mp4', 'link.mp4', 'bad.mp4']) {
     cli([project, 'propose'], { ...request, Steps: [{ ...request.Steps[0], Name }] }, true)
 }
+cli([project,'propose'],{...request, Steps:[request.Steps[0], {Op:'split',Track:'v1'}]},true)
+t.ok(!readdirSync(join(project,'media')).length,'invalid step rolled back imported files')
 const draft = cli([project, 'propose'], request)
 t.ok(cli([project, 'inspect']).Revision === base.Revision, 'rejections and proposals leave main intact')
 const main = action({ Op: 'promote', Name: 'First', SHA256: draft.Revision, Revision: base.Revision })
@@ -81,6 +83,7 @@ async function wait(id) {
     throw Error('job timed out')
 }
 t.ok((await wait(job.ID)).State === 'cancelled', 'cancel')
+t.ok(readdirSync(join(project,'exports')).length===1,'cancel left only master')
 const done = await wait(action({ Op: 'retry', Name: job.ID, Revision }).Job.ID)
 t.ok(done.Completed.length === 3, 'retry rendered three destinations')
 for (const d of done.Completed) {
