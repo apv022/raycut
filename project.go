@@ -114,9 +114,13 @@ func run(c Command, cut, name string, r io.Reader) (res Result) {
 		}
 		check(c.Revision == "" || c.Revision == id, "project changed, reload before editing")
 		switch c.Op {
+		case "speech":
+			check(c.Revision == id, "provide the current revision")
+			j := enqueue(p, id, c.Op, c.Index)
+			res.Job = &j
 		case "queue":
 			check(c.Revision == id && c.API == 1 && c.Name == "approved", "approve the exact API 1 revision and destinations")
-			j := enqueue(p, id)
+			j := enqueue(p, id, c.Op, 0)
 			res.Job = &j
 		case "job", "cancel", "retry":
 			j := statusJob(c.Name)
@@ -126,10 +130,13 @@ func run(c Command, cut, name string, r io.Reader) (res Result) {
 			} else if c.Op == "retry" {
 				check(j.State == "failed" || j.State == "cancelled", "retry a failed or cancelled job")
 				check(j.Revision == id && c.Revision == id, "review the changed cut first")
-				j = enqueue(p, id)
+				j = enqueue(p, id, j.Kind, j.Asset)
 			}
 			res.Job = &j
 		case "inspect":
+		case "retakes":
+			check(c.Index >= 0 && c.Index < len(p.Assets), "unknown asset")
+			res.Analysis = &Analysis{Asset: c.Index, Provider: "repeated phrases", Retakes: retakes(p.Assets[c.Index])}
 		case "propose":
 			check(cut == "", "propose against main")
 			p.propose(c, id, &files)

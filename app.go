@@ -300,7 +300,7 @@ const usage = `raycut [--root DIR] [--cut REVISION] COMMAND
   sol-origin HOST_DEVICE_ID [UI_PORT] | sol-app DIR
   PROJECT init | open | inspect | validate | rename NAME | import FILE | relink ASSET FILE
           edit JSON | undo | redo | preview | export | revisions | revise NAME | promote NAME
-          transcribe INDEX | silence INDEX | propose < request.json | job ID | cancel ID | done | active | serve`
+          transcribe INDEX | silence INDEX | retakes INDEX | propose < request.json | job ID | cancel ID | done | active | serve`
 
 func main() {
 	defer func() {
@@ -445,7 +445,7 @@ func main() {
 	name := ""
 	var src io.Reader
 	switch c.Op {
-	case "transcribe", "silence":
+	case "transcribe", "silence", "retakes":
 		check(len(a) == 2, "provide asset index")
 		c.Index, e = strconv.Atoi(a[1])
 		must(e)

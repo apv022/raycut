@@ -1472,7 +1472,48 @@ function watchJob() {
         .catch((e) => message(e.message, 'error'))
 }
 
-function production(tab, asset = selectedSource()) {
+// Poll a background job without holding the editor busy. Never apply a draft
+// to a different source, revision or newly opened sheet.
+function sourceJob(op, asset, button, status, done) {
+    const label = button.textContent, revision = rev
+    let id
+    button.onclick = async () => {
+        try {
+            if (id) {
+                await api('cancel', {Name:id})
+                status.textContent = 'Stopping…'
+                return
+            }
+            button.disabled = true
+            const {Job} = await api(op, {Index:asset, Revision:revision, API:1})
+            id = Job.ID
+            button.textContent = 'Cancel ' + op
+            button.disabled = false
+            while (button.isConnected && sheet.open && revision === rev) {
+                const {Job:j} = await api('job',{Name:id})
+                if (!button.isConnected || !sheet.open || revision !== rev) return
+                status.textContent = j.Error || [j.State, j.Current].filter(Boolean).join(' · ')
+                if (!['running','queued'].includes(j.State)) {
+                    id = null
+                    button.textContent = label
+                    if (j.State === 'complete') {
+                        if (button.disabled || j.Revision !== rev) throw Error('Draft was not applied because the editor changed.')
+                        done(j)
+                    }
+                    return
+                }
+                await new Promise(resolve => setTimeout(resolve,600))
+            }
+        } catch (e) {
+            status.textContent = e.message
+            button.textContent = label
+            button.disabled = false
+            id = null
+        }
+    }
+}
+
+function production(tab, asset = selectedSource(), draft = null) {
     const a = p.Assets[asset],
         source = a?.Source || {},
         brief = p.Brief || {}
@@ -1513,9 +1554,11 @@ function production(tab, asset = selectedSource()) {
                 ['Origin', 'Rights', 'Consent', 'Disclosure'].map((k) => field(k, source[k])).join('') +
                 tick('Approved', 'Cleared for the planned use', source.Approved)
         else
-            body += `<label>Replace cues from SRT or VTT<input id=subtitle type=file accept=".vtt,.srt"></label>
+            body += `${a.Audio ? '<button type=button id=speech>Transcribe locally</button><output id=speechStatus role=status></output>' : ''}
+        ${draft ? '<p class=review>Unsaved machine draft · Check names, technical words and timing. Save replaces this source’s captions. Close to discard.</p>' : ''}
+        <label>Replace cues from SRT or VTT<input id=subtitle type=file accept=".vtt,.srt"></label>
         <p>Source times in frames at 25 fps. Save changes before inserting or splitting.</p>
-        ${(a.Cues || [])
+        ${(draft || a.Cues || [])
             .map(
                 (
                     q,
@@ -1552,6 +1595,12 @@ function production(tab, asset = selectedSource()) {
         })
     all('.prodTabs button').forEach((b) => (b.onclick = () => production(b.textContent, asset)))
     if ($('#sourcePick')) $('#sourcePick').onchange = (e) => production(tab, +e.target.value)
+    if (draft) all('.cue button').forEach(b => b.disabled = true)
+    if ($('#speech')) sourceJob('speech', asset, $('#speech'), $('#speechStatus'), j => {
+        const cues = j.Draft?.Candidates
+        if (!cues?.length) throw Error('No speech found. Existing captions are unchanged.')
+        production(tab,asset,cues)
+    })
     all('.cue button').forEach(
         (b) =>
             (b.onclick = () => {
@@ -1575,7 +1624,7 @@ function production(tab, asset = selectedSource()) {
         Object.fromEntries(
             [...root.querySelectorAll('[name]')].map((el) => [el.name, el.type === 'checkbox' ? el.checked : el.value]),
         )
-    form.oninput = () => all('#queue,.cue button').forEach((b) => (b.disabled = true))
+    form.oninput = () => all('#queue,.cue button,#speech').forEach((b) => (b.disabled = true))
     form.onsubmit = (e) => {
         e.preventDefault()
         act(async () => {

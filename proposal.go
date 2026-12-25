@@ -23,9 +23,9 @@ func capabilities() any {
 		"API": 1, "ProjectVersion": 2, "FPS": fps,
 		"Operations": strings.Fields(edits),
 		"Limits":     map[string]int{"Frames": maxFrames, "Operations": 256, "DocumentBytes": 2 << 20, "BurnCues": 256},
-		"Analysis":   []string{"silence", "transcribe"},
+		"Analysis":   []string{"silence", "transcribe", "retakes"},
 		"Platforms":  sizes,
-		"Jobs":       []string{"queue", "job", "cancel", "retry"},
+		"Jobs":       []string{"speech", "queue", "job", "cancel", "retry"},
 		"JobStates":  []string{"queued", "running", "complete", "cancelled", "failed"},
 		"History":    []string{"inspect", "revisions", "compare", "rollback", "undo", "redo"},
 		"Proposal": map[string]any{"API": 1, "Op": "propose", "Name": "rough", "Revision": "<main hash>", "Steps": []any{

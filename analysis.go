@@ -12,6 +12,7 @@ import (
 
 type Range struct{ In, Out int }
 type Analysis struct {
+	Retakes    []Retake `json:",omitempty"`
 	Asset      int
 	Provider   string
 	Silence    []Range
@@ -21,12 +22,14 @@ type Analysis struct {
 // Optional offline adapters return review candidates only. No executable,
 // model path, filter expression or input filename comes from project JSON.
 type recognizer interface {
-	filter() string
-	name() string
+	recognize(Asset, *Analysis)
 }
 type pocketSphinx struct{ model string }
 
-func (p pocketSphinx) name() string { return "ffmpeg-asr" }
+func (p pocketSphinx) recognize(a Asset, out *Analysis) {
+	out.Provider = "ffmpeg-asr"
+	detect(a, p.filter(), out)
+}
 func (p pocketSphinx) filter() string {
 	m := p.model
 	check(filepath.IsAbs(m) && regexp.MustCompile(`^/[A-Za-z0-9_./-]+$`).MatchString(m) && filepath.Clean(m) == m, "set RAYCUT_SPHINX_MODEL to an absolute model directory without spaces")
@@ -44,12 +47,26 @@ func analyze(p Project, index int, speech bool) Analysis {
 	regular(file)
 	verify(file)
 	out := Analysis{Asset: index, Provider: "silencedetect"}
-	filter := "aresample=16000,silencedetect=n=-40dB:d=0.35"
 	if speech {
-		var adapter recognizer = pocketSphinx{os.Getenv("RAYCUT_SPHINX_MODEL")}
-		filter += adapter.filter()
-		out.Provider = adapter.name()
+		var engine recognizer
+		switch os.Getenv("RAYCUT_STT") {
+		case "whisper":
+			engine = whisperCPP{}
+		case "", "sphinx":
+			engine = pocketSphinx{os.Getenv("RAYCUT_SPHINX_MODEL")}
+		default:
+			panic("RAYCUT_STT must be whisper or sphinx")
+		}
+		engine.recognize(a, &out)
+	} else {
+		detect(a, "", &out)
 	}
+	return out
+}
+
+func detect(a Asset, extra string, out *Analysis) {
+	file := "media/" + a.File
+	filter := "aresample=16000,silencedetect=n=-40dB:d=0.35" + extra
 	args := append([]string{"-v", "error", "-nostdin"}, input(file, filepath.Ext(file))...)
 	metadata := tool("ffmpeg", append(args, "-vn", "-af", filter+",ametadata=mode=print:file=-", "-f", "null", "-")...)
 	frame := func(s string) int {
@@ -87,5 +104,71 @@ func analyze(p Project, index int, speech bool) Analysis {
 	if silent >= 0 {
 		out.Silence = append(out.Silence, Range{silent, a.Frames})
 	}
-	return out
+}
+
+type whisperCPP struct{}
+
+func (whisperCPP) recognize(a Asset, out *Analysis) {
+	bin, model := os.Getenv("RAYCUT_WHISPER_BIN"), os.Getenv("RAYCUT_WHISPER_MODEL")
+	check(filepath.IsAbs(bin) && filepath.IsAbs(model), "configure absolute RAYCUT_WHISPER_BIN and RAYCUT_WHISPER_MODEL paths")
+	regular(bin)
+	regular(model)
+	out.Provider = "whisper.cpp"
+	dir, e := os.MkdirTemp("scratch", "speech-")
+	must(e)
+	defer os.Remove(dir)
+	wav := dir + "/audio.wav"
+	prefix := dir + "/draft"
+	defer os.Remove(wav)
+	defer os.Remove(prefix + ".srt")
+	args := append([]string{"-nostdin", "-v", "error"}, input("media/"+a.File, filepath.Ext(a.File))...)
+	tool("ffmpeg", append(args, "-t", sec(a.Frames), "-map", "0:a:0", "-ar", "16000", "-ac", "1", "-c:a", "pcm_s16le", wav)...)
+	options := []string{"-m", model, "-f", wav, "-t", "4", "-ng", "-osrt", "-of", prefix, "-ml", "72", "-sow"}
+	if prompt := os.Getenv("RAYCUT_WHISPER_PROMPT"); prompt != "" {
+		check(len(prompt) <= 512, "speech prompt limited to 512 bytes")
+		options = append(options, "--prompt", prompt)
+	}
+	tool(bin, options...)
+	raw := strings.TrimSpace(string(read(prefix + ".srt")))
+	if raw == "" {
+		return
+	}
+	last := 0
+	for _, q := range subtitles(raw) {
+		q.In = max(q.In, last)
+		q.Out = min(a.Frames, q.Out)
+		q.Text = strings.TrimSpace(q.Text)
+		if q.In >= q.Out || q.Text == "" {
+			continue
+		}
+		q.Constraint = "Machine draft. Verify wording and timing before use."
+		out.Candidates = append(out.Candidates, q)
+		last = q.Out
+	}
+}
+
+// Suggest exact repeated phrases only. Select still requires an explicit cue index.
+type Retake struct {
+	Text    string
+	Indexes []int
+}
+
+func retakes(a Asset) []Retake {
+	seen := map[string][]int{}
+	var results []Retake
+	for i, q := range a.Cues {
+		words := strings.Fields(strings.ToLower(strings.Trim(q.Text, " .!?,")))
+		if len(words) < 3 {
+			continue
+		}
+		key := strings.Join(words, " ")
+		seen[key] = append(seen[key], i)
+	}
+	for i, q := range a.Cues {
+		key := strings.Join(strings.Fields(strings.ToLower(strings.Trim(q.Text, " .!?,"))), " ")
+		if ids := seen[key]; len(ids) > 1 && ids[0] == i {
+			results = append(results, Retake{q.Text, ids})
+		}
+	}
+	return results
 }

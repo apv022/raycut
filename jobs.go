@@ -11,6 +11,9 @@ import (
 )
 
 type Job struct {
+	Kind                                string
+	Asset                               int
+	Draft                               *Analysis `json:",omitempty"`
 	Frame, Frames                       int
 	ID, Revision, State, Current, Error string
 	Total                               int
@@ -54,13 +57,22 @@ func statusJob(id string) Job {
 	return j
 }
 func (j Job) save() { save(jobPath(j.ID), encode(j)) }
-func enqueue(p Project, id string) (j Job) {
-	p.ready()
+func enqueue(p Project, id, kind string, asset int) (j Job) {
+	total := 1
+	switch kind {
+	case "queue", "":
+		p.ready()
+		total = len(p.Variants)
+	case "speech":
+		check(asset >= 0 && asset < len(p.Assets) && p.Assets[asset].Audio, "choose a source with audio")
+	default:
+		panic("unknown job type")
+	}
 	keep(encode(p))
 	var nonce [32]byte
 	_, e := rand.Read(nonce[:])
 	must(e)
-	j = Job{ID: hash(nonce[:]), Revision: id, State: "queued", Total: len(p.Variants)}
+	j = Job{ID: hash(nonce[:]), Revision: id, State: "queued", Kind: kind, Asset: asset, Total: total}
 	lock, e := os.OpenFile(jobPath(j.ID)+".lock", os.O_CREATE|os.O_EXCL|os.O_RDWR, 0600)
 	must(e)
 	defer lock.Close()
@@ -76,7 +88,9 @@ func enqueue(p Project, id string) (j Job) {
 		panic(e)
 	}
 	go cmd.Wait()
-	save("scratch/latest-job", []byte(j.ID))
+	if kind == "queue" || kind == "" {
+		save("scratch/latest-job", []byte(j.ID))
+	}
 	return
 }
 
@@ -136,8 +150,19 @@ func worker(id string) {
 		time.Sleep(200 * time.Millisecond)
 	}
 	p, _ := loadHistory(j.Revision)
-	p.ready()
 	j.State = "running"
+	if j.Kind == "speech" {
+		j.Current = "transcribing"
+		j.save()
+		draft := analyze(p, j.Asset, true)
+		must(ctx.Err())
+		check(len(encode(draft)) < 1<<20, "draft too large")
+		j.Draft = &draft
+		j.State = "complete"
+		j.Current = ""
+		return
+	}
+	p.ready()
 	j.Frames = p.Length()
 	renderProgress = func(n int) { j.Frame = n; j.save() }
 	for _, v := range p.Variants {
