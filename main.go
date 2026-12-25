@@ -14,6 +14,8 @@ import (
 )
 
 type Command struct {
+	Cues                                          []Cue     `json:",omitempty"`
+	Subtitles                                     string    `json:",omitempty"`
 	API                                           int       `json:",omitempty"`
 	SHA256                                        string    `json:",omitempty"`
 	Steps                                         []Command `json:",omitempty"`

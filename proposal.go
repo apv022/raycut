@@ -5,7 +5,7 @@ import (
 	"strings"
 )
 
-const edits = "rename aspect title motion addtrack order trackset removetrack insert place remove trim audio set move split transform import relink"
+const edits = "rename aspect title motion addtrack order trackset removetrack insert place remove trim audio set move split transform import relink transcript select splitcue"
 
 type Proposal struct{ Base, Request string }
 type Transform struct {

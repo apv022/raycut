@@ -19,6 +19,7 @@ import (
 // opens: decodeProject converts it in memory, and the file is written as version 2 only
 // when an edit is saved. The first such save keeps the original bytes in scratch/.
 type Asset struct {
+	Cues             []Cue `json:",omitempty"`
 	Name, File, Kind string
 	Frames           int
 	Audio            bool
@@ -131,6 +132,11 @@ func (p Project) validate() {
 	}
 	check(len(p.Assets) <= 256 && len(p.Tracks) <= 16 && clips <= 256 && len(p.Titles) <= 32, "limit 256 assets, 16 tracks, 256 clips, 32 titles")
 	for _, a := range p.Assets {
+		last := 0
+		for _, q := range a.Cues {
+			check(q.In >= last && q.Out > q.In && q.Out <= a.Frames && len(q.Text) <= 500 && strings.TrimSpace(q.Text) != "" && !strings.ContainsAny(q.Text, "\x00\r\n") && !strings.Contains(q.Text, "-->") && len(q.Constraint) <= 500, "invalid or overlapping source cues")
+			last = q.Out
+		}
 		check(a.Kind == "audio" || a.Kind == "video" || a.Kind == "photo", "unknown asset kind")
 		check(mediaRE.MatchString(a.File) && a.Frames > 0 && a.Frames <= 2160000 && len(a.Name) <= 255, "invalid asset or over 24h")
 	}
@@ -241,6 +247,9 @@ func overlapCheck(t *Track, c Clip, skip int) {
 func (p *Project) edit(c Command) {
 	i := c.Index
 	switch c.Op {
+	case "transcript", "select", "splitcue":
+		p.transcript(c)
+		return
 	case "aspect":
 		p.Aspect = c.Aspect
 		return
