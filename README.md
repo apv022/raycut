@@ -89,17 +89,17 @@ My Video/
 New projects get all of it. Existing projects are never given new folders or migrated; RayCut uses what is there. Paths inside project.json are relative, so a project keeps working after a move.
 
 ```sh
-raycut create Sunrise                         # in the default project folder
-raycut list
 raycut config                                 # where projects go and why
-raycut config root ~/SolDrive/RayCut          # same as Settings → Default project folder
-raycut ~/SolDrive/RayCut/Sunrise open
-raycut ~/SolDrive/RayCut/Sunrise done         # or active
-raycut --root ~/Films create Draft            # one-off folder for this command
-raycut ./example serve                        # serve only this project
+raycut --root "$HOME/Films" create Sunrise     # one-off folder, leaves settings alone
+raycut "$HOME/Films/Sunrise" open
+raycut "$HOME/Films/Sunrise" done              # or active
+raycut --root "$HOME/Films" list
+raycut "$HOME/Films/Sunrise" serve             # serve only this project
 ```
 
-The default folder is chosen in this order: --root, then RAYCUT_ROOT, then the saved setting, then ~/Projects/RayCut. Commands return JSON. Edit and render commands return the Revision and the absolute Output of movies. The revision hashes the canonical document including its parent snapshot, independent of clock and location. [Agent commands](AGENTS.md) cover the edit schema.
+To change the default for future projects, use **Settings → Default project folder** or run `raycut config root "$HOME/SolDrive/RayCut"`. Existing projects stay where you created them.
+
+The default folder is chosen in this order: --root, then RAYCUT_ROOT, then the saved setting, then ~/Projects/RayCut. Commands return JSON. Edit and render commands return the Revision and the absolute Output of movies. The revision hashes the canonical document including its parent snapshot, independent of clock and location. [Agent commands](skills/raycut-video/SKILL.md) cover the edit schema.
 
 ## Open it from your other devices over Sol
 
