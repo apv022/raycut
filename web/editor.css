@@ -1305,3 +1305,38 @@ body.dragging * {
 .library nav {
     gap: 6px
 }
+
+#sheet { overflow-y:auto; max-width:100vw }
+#sheet [hidden], .asset[hidden], #guides[hidden] { display:none }
+#binsearch { margin:0 12px; width:calc(100% - 24px) }
+#guides { position:absolute; pointer-events:none; border:1px dashed white; box-shadow:0 0 0 1px #0008; z-index:2 }
+#produce, [aria-pressed=true]#safe, .prodTabs [aria-pressed=true] { background:var(--ui-accent-soft); color:var(--ui-accent) }
+#production, #production fieldset, .review { display:grid; gap:10px; min-width:0; margin-block:12px }
+#production fieldset { border:0; border-bottom:var(--line); padding:0 0 10px; margin:0 }
+#production textarea { width:100%; background:var(--ui-surface-2); color:inherit; padding:8px; border:var(--line); border-radius:6px }
+#production input,#production select { min-width:0; max-width:100% }
+#production .tick, #inspector details label:has(input[type=checkbox]) { display:flex; align-items:center; gap:8px; color:inherit }
+input[type=checkbox] { width:18px; min-height:18px; accent-color:var(--ui-accent) }
+summary { cursor:pointer; padding-block:8px; color:var(--ui-muted) }
+.prodTabs { display:flex; flex-wrap:wrap; gap:4px; margin-block:10px }
+.prodTabs button { flex:1; padding:6px }
+#problem { color:var(--ui-danger); overflow-wrap:anywhere }
+#jobState { white-space:pre-line; overflow-wrap:anywhere }
+.review { border-top:var(--line); padding-top:16px }
+@media(max-width:650px) {
+    .transport small { display:none }
+    .transport { flex-wrap:wrap }
+    .transport button { padding-inline:5px }
+    #sheet button { min-height:44px }
+    #sheet { width:100% }
+}
+.lane.cc { --lane:36px; --fill:#204841; --tint:#79d7c6; min-height:36px }
+.cc button { position:absolute; top:3px; min-height:29px; height:29px; background:#204841; color:#c3fff2; font-size:12px; overflow:hidden; padding:0; justify-content:start; text-indent:6px }
+.lane.cc .body button.highlight { background:#725526; color:#ffe6a1 }
+@media(max-width:900px) {
+    #cut { grid-area:3/1/4/4; width:100%; max-width:none }
+    #promote { grid-area:3/4/4/6; padding-inline:4px }
+    #redo { grid-area:3/4/4/6; justify-self:end }
+    nav:has(#promote) #redo { grid-area:auto }
+    nav:not(:has(#cut)) #redo:disabled { display:none }
+}

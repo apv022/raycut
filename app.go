@@ -248,7 +248,7 @@ func handler(g gate) http.HandlerFunc {
 			src = http.MaxBytesReader(w, r.Body, 1<<30)
 		} else {
 			check(r.URL.Path == "/command", "unknown endpoint")
-			b, e := io.ReadAll(http.MaxBytesReader(w, r.Body, 65536))
+			b, e := io.ReadAll(http.MaxBytesReader(w, r.Body, 2<<20))
 			must(e)
 			decode(b, &c)
 			check(c.Op != "import" && c.Op != "relink", "use upload")
@@ -285,12 +285,12 @@ func makeRoot(path string) {
 }
 
 const usage = `raycut [--root DIR] [--cut REVISION] COMMAND
-  create NAME | list | config [root FOLDER] | skill
+  create NAME | list | config [root FOLDER] | skill | capabilities
   serve [--port N] | serve --sol [--origin URL]... [--device ID]... [--place NAME]
   sol-origin HOST_DEVICE_ID [UI_PORT] | sol-app DIR
   PROJECT init | open | inspect | validate | rename NAME | import FILE | relink ASSET FILE
           edit JSON | undo | redo | preview | export | revisions | revise NAME | promote NAME
-          done | active | serve`
+          propose < request.json | job ID | cancel ID | done | active | serve`
 
 func main() {
 	defer func() {

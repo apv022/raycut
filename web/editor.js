@@ -322,7 +322,7 @@ function menu(id, label, entries) {
 }
 
 function media() {
-    return p.Assets.map((a, i) => `<div class="asset ${missing.includes(i)?'missing':''}" draggable=true data-asset=${i} title="Drag onto a track">${visual(a)&&!missing.includes(i)?`<img alt="" loading="lazy" draggable=false src="${esc(art('Assets',i))}">`:'<span class=note>♫</span>'}<div><b>${esc(a.Name)}</b><small>${missing.includes(i)?'Missing':a.Kind==='photo'?'Photo':seconds(a.Frames)}</small></div><div class=row><button data-add=${i} aria-label="Add ${esc(a.Name)} at the playhead">＋ Add</button></div></div>`).join('') || '<p class=hint>Drop video, photos or audio here, or use Import.</p>'
+    return p.Assets.map((a, i) => `<div class="asset ${missing.includes(i)?'missing':''}" draggable=true data-asset=${i} title="Drag onto a track">${visual(a)&&!missing.includes(i)?`<img alt="" loading="lazy" draggable=false src="${esc(art('Assets',i))}">`:'<span class=note>♫</span>'}<div><b>${esc(a.Name)}</b><small>${missing.includes(i)?'Missing':a.Kind==='photo'?'Photo':seconds(a.Frames)}</small></div><div class=row><button data-caption=${i}>Captions ${a.Cues?.length||""}</button><button data-add=${i} aria-label="Add ${esc(a.Name)} at the playhead">＋ Add</button></div></div>`).join('') || '<p class=hint>Drop video, photos or audio here, or use Import.</p>'
 }
 
 async function update(r) {
@@ -371,12 +371,12 @@ async function update(r) {
  <div class=row><h2>Projects</h2><button id=all title="All projects" aria-label="All projects">${svg('folder')}</button><button id=hideRail aria-label="Close sidebar">${svg('close')}</button></div>
  <div class=projects>${projects()}</div>
  <div class=row><h2>Media <small>${p.Assets.length}</small></h2><button id=add title="Import files" aria-label="Import files">${svg('plus')}</button></div>
- <div id=media>${media()}</div>
+ <input type=search id=binsearch placeholder="Find media" aria-label="Find media"><div id=media>${media()}</div>
  <footer><button id=downloads>${svg('file')} Files & exports</button><button id=help title="Shortcuts (?)" aria-label="Keyboard shortcuts">?</button><small>${cut?esc(cut)+' · ':''}${rev.slice(0,12)}</small></footer></aside>
  <div class=work>
  ${gone.length?`<div class=missing role=alert><b>${gone.length} missing ${gone.length>1?'files':'file'}:</b> ${gone.map((a,k)=>`<span>${esc(a.Name)} <code>media/${esc(a.File)}</code> <button data-relink=${missing[k]}>Relink…</button></span>`).join(' ')}<small>If the project folder is still syncing, wait for these files and reload. Otherwise relink each one to a copy of the original.</small></div>`:''}
- <div class=upper><section class=stage><div id=monitor>${preview?`<video playsinline controls preload="auto" src="${esc(preview)}"></video>`:total?'<img id=still alt="Source still"><small id=badge>Source still, not a render</small>':'<p class=hint>Drop footage here or on the timeline to start.</p>'}</div>
- <div class=transport>${btn('play','▷',null,'aria-label="Play or pause (Space)"')}<code id=time></code><small>/ ${clock(total)}</small>${btn('preview',preview?'Rebuild':'Preview','refresh','title="Render preview (P)"')}</div></section>
+ <div class=upper><section class=stage><div id=monitor><div id=guides hidden></div>${preview?`<video playsinline controls preload="auto" src="${esc(preview)}"></video>`:total?'<img id=still alt="Source still"><small id=badge>Source still, not a render</small>':'<p class=hint>Drop footage here or on the timeline to start.</p>'}</div>
+ <div class=transport>${btn('play','▷',null,'aria-label="Play or pause (Space)"')}<code id=time></code><small>/ ${clock(total)}</small><button id=safe aria-pressed=false title="Toggle safe area">Safe</button><button id=produce>Produce</button>${btn('preview',preview?'Rebuild':'Preview','refresh','title="Render preview (P)"')}</div></section>
  <aside id=inspector></aside></div>
  <section class=timeline><div class=bar><h2>Timeline</h2><small>25 fps</small>
  ${btn('tools','Clip tools','more','data-ui-menu="toolsMenu"')}${menu('toolsMenu','Clip tools',actions)}
@@ -390,7 +390,7 @@ async function update(r) {
     $('#back').onclick = $('#all').onclick = () => task(home)
     $('#import').onclick = $('#add').onclick = () => $('#picker').click()
     $('#help').onclick = () => dialog('Keyboard and mouse', keys.map(([name, key]) => `<div class=row>${name}<kbd>${key}</kbd></div>`).join(''))
-    $('#downloads').onclick = () => dialog('Files & exports', `<p>${esc(item.Path)}/exports</p>` + item.Exports.map(x => `<a download href="${esc(movie(x))}">${esc(x)}</a>`).join(''))
+    productionControls()
     $('#filemenu').addEventListener('ui:select', e => $(e.detail.value === 'library' ? '#back' : '#' + e.detail.value).click())
     $('#rename').onclick = () => {
         const Name = prompt('Display name', p.Name)
@@ -499,6 +499,25 @@ function styled(root) {
     for (const el of root.querySelectorAll('[data-style]')) el.style.cssText = el.dataset.style
 }
 
+function captionLane() {
+    const buttons = []
+    for (const t of p.Tracks) {
+        if (t.Mute) continue
+        for (const clip of t.Clips) {
+            const cues = p.Assets[clip.Asset].Cues || []
+            for (const [index, q] of cues.entries()) {
+                if (q.In >= clip.In + clip.Frames) break
+                if (q.Out <= clip.In) continue
+                const start = clip.Start + Math.max(q.In - clip.In, 0)
+                const length = Math.min(q.Out, clip.In + clip.Frames) - Math.max(q.In, clip.In)
+                buttons.push(`<button data-cue="${start}" data-index="${index}" data-source="${clip.Asset}" data-style="left:${start*px}px;width:${Math.max(1,length*px-1)}px" title="${esc(q.Text)}" class="${q.Highlight?'highlight':''}">${esc(q.Text)}</button>`)
+                if (buttons.length >= 2000) return '<div class="lane cc"><b>Captions</b><small>Open source captions to review this dense cut</small></div>'
+            }
+        }
+    }
+    return buttons.length ? `<div class="lane cc"><b>Captions</b><div class=body>${buttons.join('')}</div></div>` : ''
+}
+
 function draw() {
     const sc = $('#tracks')
     const width = Math.min(100000, Math.max(440, sc.clientWidth - (mobile() ? 66 : 132)) * zoom)
@@ -515,8 +534,15 @@ function draw() {
     }).join('')
     const head = t => `<b><button class=grip data-grip="${t.ID}" aria-label="Reorder ${esc(t.Name)}: drag, or Alt Shift arrow keys" title="Drag to reorder">⠿</button><span>${esc(t.Name)}</span><button class=mute data-mute="${t.ID}" aria-pressed=${t.Mute} aria-label="${t.Mute?'Unmute':'Mute'} ${esc(t.Name)}" title="${t.Kind==='video'?'Hide and mute':'Mute'}">${t.Mute?'◌':'●'}</button><button class=tmenu data-ui-menu="tm-${t.ID}" aria-label="${esc(t.Name)} options">${svg('more')}</button></b>${menu('tm-'+t.ID,t.Name,[['up','Move track up'],['down','Move track down'],['mute',t.Mute?'Unmute track':(t.Kind==='video'?'Hide and mute track':'Mute track')],['name','Rename track'],['drop','Remove empty track']])}`
     const rows = p.Tracks.map(t => `<div class="lane ${t.Kind==='video'?'Video':'Music'} ${t.Mute?'muted':''}" data-track="${t.ID}" data-kind="${t.Kind}">${head(t)}<div class=body>${t.Clips.map((c,k)=>clipButton(t.ID,k,c,0)).join('')||'<small>Drop clips here</small>'}</div></div>`).join('')
-    sc.innerHTML = `<div class=roll data-style="--width:${width}px"><div class="lane scale"><b>Time</b><div id=ruler>${ticks}</div></div><div class="lane Titles" data-track=Titles data-style="height:calc(${Math.max(1,ends.length)} * var(--lane))"><b><span>Titles</span></b><div class=body>${titles||'<small>Use Title or Lower third</small>'}</div></div>${rows}<div id=needle></div><div id=ghost hidden><span></span></div><div id=slot hidden></div></div>`
+    const captions = captionLane()
+    sc.innerHTML = `<div class=roll data-style="--width:${width}px"><div class="lane scale"><b>Time</b><div id=ruler>${ticks}</div></div><div class="lane Titles" data-track=Titles data-style="height:calc(${Math.max(1,ends.length)} * var(--lane))"><b><span>Titles</span></b><div class=body>${titles||'<small>Use Title or Lower third</small>'}</div></div>${captions}${rows}<div id=needle></div><div id=ghost hidden><span></span></div><div id=slot hidden></div></div>`
     styled(sc)
+    all('[data-cue]').forEach(b => b.onclick = () => {
+        seek(+b.dataset.cue)
+        production('Captions', +b.dataset.source)
+        const input = all('.cue input[name=Text]')[+b.dataset.index]
+        input?.focus()
+    })
     sc.scrollLeft = scrollX
     sc.onscroll = () => scrollX = sc.scrollLeft
     const ruler = $('#ruler')
@@ -1307,6 +1333,7 @@ function inspect() {
     const others = title ? [] : p.Tracks.filter(o => fits(o, p.Assets[c.Asset]))
     box.innerHTML = `<h2>${title?'Title motion':'Clip settings'}</h2><p class=selection>${esc(nameOf(sel,c))} · ${title?'Titles':esc(t.Name)}</p>${title?`<label>Text<input id=text value="${esc(c.Text)}"></label>`:''}<div class=fields>${field('start','Start (s)',c.Start/FPS)}${title?'':field('in','Source in (s)',c.In/FPS)}${field('length','Duration (s)',c.Frames/FPS)}${title?`<label>Easing<select id=ease><option>smooth</option><option>linear</option></select></label>`:field('gain','Volume %',+(c.Gain*100).toFixed(1))+field('fade','Fade in/out (s)',c.Fade/FPS)}</div>
  ${title?`<small>From → To · X, Y and opacity 0–1</small><div class=fields>${['X','Y','Scale','Opacity'].map(k=>['From','To'].map(d=>field(d+k,d+' '+k,c[d][k])).join('')).join('')}</div>`:`<label>Track<select id=dest>${others.map(o=>`<option value="${o.ID}">${esc(o.Name)}</option>`).join('')}</select></label><div class=fields>${field('at','Split after (s)',+(c.Frames/50).toFixed(2))}<button id=split>Split</button></div>`}
+ ${!title && t.Kind==='video'?`<details><summary>Reframe & color</summary><label><input id=fill type=checkbox ${c.Transform?.Fill?'checked':''}> Fill frame</label><label><input id=flip type=checkbox ${c.Transform?.Mirror?'checked':''}> Mirror</label><div class=fields>${field('fx','Focus X',c.Transform?.X??.5)+field('fy','Focus Y',c.Transform?.Y??.5)+field('light','Brightness',c.Transform?.Light??0)+field('color','Saturation',c.Transform?.Color??1)}</div></details>`:''}
  <div class=row><button id=apply class=primary>Apply</button><button id=remove>Remove</button></div>`
     $('#remove').onclick = () => edit('remove')
     if (title) $('#ease').value = c.Ease
@@ -1347,6 +1374,10 @@ function inspect() {
             Gain: val('gain') / 100,
             Fade: frames('fade')
         }
+        if ($('#fill') && dest===t.ID) {
+            next.Transform={Fill:$('#fill').checked,Mirror:$('#flip').checked,X:val('fx'),Y:val('fy'),Light:val('light'),Color:val('color')}
+            if (!next.Transform.Fill && !next.Transform.Mirror && next.Transform.Light===0 && next.Transform.Color===1) delete next.Transform
+        }
         if (dest !== t.ID) {
             if (Frames !== c.Frames || next.In !== c.In || next.Gain !== c.Gain || next.Fade !== c.Fade) return message('Apply the clip settings first, then change the track', 'error')
             return edit('place', {
@@ -1361,4 +1392,259 @@ function inspect() {
         }, r => at(r, t.ID, Start))
     }
 }
+
+// Production uses the same revision, editor and undo stack as timeline edits.
+const platforms = {
+    youtube: 'YouTube',
+    shorts: 'Shorts',
+    tiktok: 'TikTok',
+    reels: 'Reels',
+    spotlight: 'Spotlight',
+    square: 'Square',
+}
+const selectedSource = () => itemOf(sel)?.Asset ?? 0
+const activeJobs = new Map()
+let watcher, guidesObserver
+function productionControls() {
+    $('#binsearch').oninput = (e) =>
+        all('.asset').forEach(
+            (el) => (el.hidden = !p.Assets[+el.dataset.asset].Name.toLowerCase().includes(e.target.value.toLowerCase())),
+        )
+    all('[data-caption]').forEach((b) => (b.onclick = () => production('Captions', +b.dataset.caption)))
+    $('#produce').onclick = () => production('Delivery')
+    $('#downloads').onclick = () =>
+        task(async () => {
+            const files = byFiles(await api('list'))
+            dialog(
+                'Files & exports',
+                `<p>${esc(folder)}/exports</p><input id=findExport type=search aria-label="Find export" placeholder="Find export">` +
+                    files.map((x) => `<a download href="${esc(movie(x))}">${esc(x)}</a>`).join(''),
+            )
+            $('#findExport').oninput = (e) =>
+                all('#sheet a').forEach((a) => (a.hidden = !a.textContent.includes(e.target.value.toLowerCase())))
+        })
+    const byFiles = (data) => data.Items.find((v) => v.Path === folder).Exports
+    guidesObserver?.disconnect()
+    const monitor = $('#monitor'),
+        guides = $('#guides')
+    guidesObserver = new ResizeObserver(() => {
+        const ratio = p?.Aspect === '9:16' ? 9 / 16 : 16 / 9
+        const width = Math.min(monitor.clientWidth, monitor.clientHeight * ratio)
+        guides.style.width = width * 0.8 + 'px'
+        guides.style.height = (width / ratio) * 0.8 + 'px'
+    })
+    guidesObserver.observe(monitor)
+    $('#safe').onclick = (e) => {
+        guides.hidden = !guides.hidden
+        e.currentTarget.setAttribute('aria-pressed', !guides.hidden)
+    }
+    if (!activeJobs.has(folder) && item.LatestJob) activeJobs.set(folder, item.LatestJob)
+    watchJob()
+}
+function watchJob() {
+    clearTimeout(watcher)
+    const path = folder,
+        id = activeJobs.get(path)
+    if (!id || !$('#produce')) return
+    const button = $('#produce')
+    api('job', { Name: id })
+        .then(({ Job: j }) => {
+            if (!button.isConnected || activeJobs.get(path) !== id) return
+            const running = ['running', 'queued'].includes(j.State)
+            button.textContent = running ? `${j.Completed?.length || 0}/${j.Total} · ${j.Current || j.State}` : 'Produce'
+            if ($('#jobState')) {
+                $('#jobState').textContent = [
+                    j.State,
+                    j.Current,
+                    j.Error,
+                    ...(j.Completed || []).map(
+                        (d) => d.Variant.Platform + ' · ' + d.Levels.join(' · ') + (d.PeakWarning ? ' · Check peaks' : ''),
+                    ),
+                ]
+                    .filter(Boolean)
+                    .join('\n')
+                $('#cancelJob').hidden = !running
+                $('#retryJob').hidden = !['cancelled', 'failed'].includes(j.State)
+            }
+            if (running) watcher = setTimeout(watchJob, 800)
+            else if (!busy && $('#jobState')) message(j.Error || 'Batch ' + j.State + ' · Files & exports')
+        })
+        .catch((e) => message(e.message, 'error'))
+}
+
+function production(tab, asset = selectedSource()) {
+    const a = p.Assets[asset],
+        source = a?.Source || {},
+        brief = p.Brief || {}
+    const tabs = ['Brief', 'Sources', 'Captions', 'Delivery']
+    const field = (k, value = '') => `<label>${k}<input name="${k}" value="${esc(value)}"></label>`
+    const tick = (k, label, on) =>
+        `<label class=tick><input type=checkbox name="${k}" ${on ? 'checked' : ''}>${label}</label>`
+    const area = (k, s) => `<label>${k}<textarea name="${k}" rows=4>${esc(s || '')}</textarea></label>`
+    let body = ''
+    if (tab === 'Brief') {
+        body =
+            area('Script', brief.Script) +
+            area('Shots', brief.Shots?.join('\n')) +
+            '<h3>Claims & sources</h3>' +
+            [...(brief.Claims || []), {}]
+                .map(
+                    (c) =>
+                        `<fieldset>${field('Statement', c.Statement) + field('Reference', c.Reference) + tick('Approved', 'Verified against source', c.Approved)}</fieldset>`,
+                )
+                .join('')
+    } else if (tab === 'Delivery') {
+        body =
+            '<p>One master · separate local files. Each includes a poster and QA report. Timed cues also export as SRT and VTT.</p>' +
+            Object.entries(platforms)
+                .map(([key, label]) => {
+                    const v = p.Variants?.find((x) => x.Platform === key)
+                    const aspect = key === 'youtube' ? '16:9' : key === 'square' ? '1:1' : '9:16'
+                    return `<fieldset data-platform="${key}">${tick('Enabled', label + ' · ' + aspect, v)}<details><summary>Picture, sound & captions</summary>
+            ${tick('Fill', 'Fill frame', v?.Fill ?? true) + tick('Burn', 'Burn captions', v?.Burn ?? true) + tick('Normalize', 'Normalize audio', v?.Normalize ?? true)}
+            <div class=fields>${field('X', v?.X ?? 0.5) + field('Y', v?.Y ?? 0.5) + field('Poster', v?.Poster ?? 0)}</div><small>Focus X/Y from 0 to 1 · Poster in frames</small></details></fieldset>`
+                })
+                .join('')
+    } else if (a) {
+        body = `<select id=sourcePick aria-label="Source asset">${p.Assets.map((v, i) => `<option value=${i} ${i === asset ? 'selected' : ''}>${esc(v.Name)}</option>`).join('')}</select>`
+        if (tab === 'Sources')
+            body +=
+                '<p>Record the origin, usage rights, consent and AI disclosure. Enter “none” where applicable.</p>' +
+                ['Origin', 'Rights', 'Consent', 'Disclosure'].map((k) => field(k, source[k])).join('') +
+                tick('Approved', 'Cleared for the planned use', source.Approved)
+        else
+            body += `<label>Replace cues from SRT or VTT<input id=subtitle type=file accept=".vtt,.srt"></label>
+        <p>Source times in frames at 25 fps. Save changes before inserting or splitting.</p>
+        ${(a.Cues || [])
+            .map(
+                (
+                    q,
+                    i,
+                ) => `<fieldset class=cue><div class=row><code>${clock(q.In)} → ${clock(q.Out)}</code>${tick('Highlight', 'Highlight', q.Highlight)}</div>
+        ${field('Text', q.Text)}<div class=fields>${field('In', q.In) + field('Out', q.Out)}</div>${field('Constraint', q.Constraint)}
+        <div class=row><button type=button data-select=${i}>Insert at playhead</button><button type=button data-split=${i}>Split selected</button></div></fieldset>`,
+            )
+            .join('')}`
+    }
+    dialog(
+        'Production',
+        `<div class=prodTabs>${tabs.map((k) => `<button aria-pressed=${k === tab}>${k}</button>`).join('')}</div>
+        <form id=production>${body || '<p>Import media first.</p>'}${body ? '<button class=primary>Save ' + tab.toLowerCase() + '</button>' : ''}</form>
+        ${
+            tab === 'Delivery'
+                ? `<div class=review><small>Saved cut · ${rev.slice(0, 12)}</small>
+        <p>${p.Variants?.map((v) => platforms[v.Platform]).join(' · ') || 'Save destinations first'}</p>
+        <button id=queue ${p.Variants?.length ? '' : 'disabled'}>Review & render saved cut</button>
+        <output id=jobState></output><button id=cancelJob hidden>Cancel batch</button><button id=retryJob hidden>Retry batch</button></div>`
+                : ''
+        }
+        <p id=problem role=alert></p>`,
+    )
+    const form = $('#production')
+    const act = (fn) =>
+        task(async () => {
+            try {
+                await fn()
+            } catch (e) {
+                $('#problem').textContent = e.message
+                message(e.message, 'error')
+            }
+        })
+    all('.prodTabs button').forEach((b) => (b.onclick = () => production(b.textContent, asset)))
+    if ($('#sourcePick')) $('#sourcePick').onchange = (e) => production(tab, +e.target.value)
+    all('.cue button').forEach(
+        (b) =>
+            (b.onclick = () => {
+                const split = b.dataset.split != null
+                const t = trackOf(sel.track)
+                const track = t && fits(t, a) ? t : p.Tracks.find((x) => fits(x, a))
+                if (!track || (split && itemOf(sel)?.Asset !== asset)) {
+                    $('#problem').textContent = 'Select a matching clip first'
+                    return
+                }
+                sheet.close()
+                edit(split ? 'splitcue' : 'select', {
+                    Clip: { Asset: asset },
+                    Index: +(b.dataset.split ?? b.dataset.select),
+                    Track: track.ID,
+                    At: split ? itemOf(sel).Start : current,
+                })
+            }),
+    )
+    const values = (root) =>
+        Object.fromEntries(
+            [...root.querySelectorAll('[name]')].map((el) => [el.name, el.type === 'checkbox' ? el.checked : el.value]),
+        )
+    form.oninput = () => all('#queue,.cue button').forEach((b) => (b.disabled = true))
+    form.onsubmit = (e) => {
+        e.preventDefault()
+        act(async () => {
+            let data
+            const fields = all('#production fieldset').map(values)
+            if (tab === 'Sources') data = { Op: 'source', Index: asset, Source: values(form) }
+            if (tab === 'Brief')
+                data = {
+                    Op: 'brief',
+                    Brief: {
+                        Script: form.elements.Script.value,
+                        Shots: form.elements.Shots.value.split('\n').filter(Boolean),
+                        Claims: fields.filter((x) => x.Statement || x.Reference),
+                    },
+                }
+            if (tab === 'Delivery')
+                data = {
+                    Op: 'variants',
+                    Variants: fields.flatMap(({ Enabled, X, Y, Poster, ...options }, i) =>
+                        Enabled ? [{ ...options, Platform: Object.keys(platforms)[i], X: +X, Y: +Y, Poster: +Poster }] : [],
+                    ),
+                }
+            if (tab === 'Captions') {
+                const file = $('#subtitle').files[0]
+                data = {
+                    Op: 'transcript',
+                    Clip: { Asset: asset },
+                    Cues: fields.map((q) => ({ ...q, In: +q.In, Out: +q.Out })),
+                }
+                if (file) {
+                    const Subtitles = await file.text()
+                    if (!Subtitles.trim()) throw Error('Empty subtitle file')
+                    data = { Op: 'transcript', Clip: { Asset: asset }, Subtitles }
+                }
+            }
+            const r = await api(data.Op, { ...data, Revision: rev })
+            preview = ''
+            await update(r)
+            production(tab, asset)
+            message(tab + ' saved')
+        })
+    }
+    if (tab === 'Delivery') {
+        const run = (op) =>
+            act(async () => {
+                const { Job } = await api(op, {
+                    API: 1,
+                    Name: op === 'queue' ? 'approved' : activeJobs.get(folder),
+                    Revision: rev,
+                })
+                activeJobs.set(folder, Job.ID)
+                watchJob()
+            })
+        $('#queue').onclick = () => {
+            if (
+                confirm(
+                    'Approve this exact local render?\n' +
+                        rev +
+                        '\n' +
+                        p.Variants.map((v) => platforms[v.Platform]).join(', ') +
+                        '\nConfirm the edit, claims and source rights. No upload.',
+                )
+            )
+                run('queue')
+        }
+        $('#cancelJob').onclick = () => run('cancel')
+        $('#retryJob').onclick = () => run('retry')
+        watchJob()
+    }
+}
+
 task(home)

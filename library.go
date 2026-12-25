@@ -23,6 +23,7 @@ type Config struct {
 }
 
 type Item struct {
+	LatestJob                  string `json:",omitempty"`
 	Folder, Name, Path, Status string
 	Recent                     bool
 	Opened                     int64
@@ -168,6 +169,11 @@ func item(path string) (v Item) {
 	p, _ := decodeProject(read("project.json"))
 	p.validate()
 	v = Item{Folder: filepath.Base(path), Name: p.Name, Path: path, Status: projectStatus(), Exports: []string{}}
+	if info, e := os.Lstat("scratch/latest-job"); e == nil && info.Mode().IsRegular() && info.Size() == 64 {
+		if b, e := os.ReadFile("scratch/latest-job"); e == nil && hashRE.Match(b) {
+			v.LatestJob = string(b)
+		}
+	}
 	if s, e := os.Lstat("scratch/recent"); e == nil {
 		v.Recent, v.Opened = true, s.ModTime().Unix()
 	}

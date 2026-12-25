@@ -44,6 +44,7 @@ func enqueue(p Project, id string) (j Job) {
 		panic(e)
 	}
 	go cmd.Wait()
+	save("scratch/latest-job", []byte(j.ID))
 	return
 }
 
