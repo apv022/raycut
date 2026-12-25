@@ -2,6 +2,7 @@ package main
 
 import (
 	"os"
+	"reflect"
 	"slices"
 	"strings"
 )
@@ -18,7 +19,50 @@ type Transform struct {
 }
 
 func capabilities() any {
-	return map[string]any{"Analysis": []string{"silence", "transcribe"}, "Platforms": sizes, "Jobs": []string{"queue", "job", "cancel", "retry"}, "API": 1, "ProjectVersion": 2, "FPS": fps, "Operations": strings.Fields(edits), "Limits": map[string]int{"Frames": maxFrames, "Operations": 256}, "Proposal": Command{API: 1, Op: "propose", Name: "rough", Revision: "<main hash>", Steps: []Command{{Op: "split", Track: "v1", At: 25}}}}
+	return map[string]any{
+		"API": 1, "ProjectVersion": 2, "FPS": fps,
+		"Operations": strings.Fields(edits),
+		"Limits":     map[string]int{"Frames": maxFrames, "Operations": 256, "DocumentBytes": 2 << 20, "BurnCues": 256},
+		"Analysis":   []string{"silence", "transcribe"},
+		"Platforms":  sizes,
+		"Jobs":       []string{"queue", "job", "cancel", "retry"},
+		"JobStates":  []string{"queued", "running", "complete", "cancelled", "failed"},
+		"History":    []string{"inspect", "revisions", "compare", "rollback", "undo", "redo"},
+		"Proposal": map[string]any{"API": 1, "Op": "propose", "Name": "rough", "Revision": "<main hash>", "Steps": []any{
+			map[string]any{"Op": "transcript", "Clip": map[string]int{"Asset": 0}, "Cues": []Cue{{In: 0, Out: 25, Text: "Opening"}}},
+			map[string]any{"Op": "select", "Track": "v1", "Index": 0, "At": 0},
+			map[string]any{"Op": "variants", "Variants": []Variant{{Platform: "shorts", Fill: true, X: .5, Y: .5, Burn: true}}},
+		}},
+		"Types": commandTypes(),
+	}
+}
+
+// Derive wire types from the decoder's Go structures so new optional fields
+// are discoverable in the matching installed binary.
+func commandTypes() map[string]map[string]string {
+	types := map[string]map[string]string{}
+	var describe func(reflect.Type) string
+	describe = func(t reflect.Type) string {
+		switch t.Kind() {
+		case reflect.Slice:
+			return "[]" + describe(t.Elem())
+		case reflect.Pointer:
+			return describe(t.Elem()) + "?"
+		case reflect.Struct:
+			if _, ok := types[t.Name()]; !ok {
+				fields := map[string]string{}
+				types[t.Name()] = fields
+				for i := 0; i < t.NumField(); i++ {
+					f := t.Field(i)
+					fields[f.Name] = describe(f.Type)
+				}
+			}
+		}
+		return t.Name()
+	}
+	describe(reflect.TypeOf(Command{}))
+	describe(reflect.TypeOf(Result{}))
+	return types
 }
 
 // Staged file names resolve only below assets/. Only the local CLI may read them.

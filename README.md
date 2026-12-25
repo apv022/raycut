@@ -4,7 +4,7 @@ A small Linux video editor for a person and a terminal agent working on the same
 
 **Start here:** [Install from source](#install-from-source-on-linux), [make a first cut](#first-cut), or [open your editor from another paired Sol device](#open-it-from-your-other-devices-over-sol). RayCut keeps the project JSON and media in a folder you own; it doesn't include a model provider or upload your cut on your behalf.
 
-![RayCut with two video tracks, an audio track and a lower third](evidence/editor-desktop.png)
+![RayCut with two video tracks, an audio track and a lower third](evidence/studio.png)
 
 ## Install from source on Linux
 
@@ -49,6 +49,51 @@ CGO_ENABLED=0 go build -trimpath -o raycut .
 ```
 
 Open the printed 127.0.0.1 URL and create a project. Drop footage from your file manager straight onto a track: RayCut imports it and places it where the drop marker shows, in one undoable step. Drop it on the media list instead to import without placing, or use **Import**. Drag items from the media list onto a track, or choose **＋ Add** to place one at the playhead. Add a **Title** or **Lower third**, choose **Preview** to render and scrub, and **Export MP4** for the finished file. **File → Folder & exports** shows where it went.
+
+## Produce a local batch
+
+Choose **Produce** beside the monitor. Record the script, shots and cited claims in
+**Brief**. In **Sources**, review the origin, rights, consent and AI disclosure of each
+used asset. Save each record separately. **Captions** accepts a local SRT or WebVTT,
+with one line per cue after import. Check the words, source frame ranges and highlights.
+Click a caption on the timeline to edit it. Insert a source cue at the playhead or
+split a selected clip at the cue start. Cuts and trims remap the caption intervals.
+
+**Reframe & color** in the inspector adjusts individual clips. For a graphic or
+picture-in-picture, place it on a higher track, set inset size to a fraction of the
+frame and position it with X/Y. **Safe** shows a 10% margin on the master canvas.
+Check the rendered variants separately for platform controls and text fit.
+
+In **Delivery**, select destinations, open each row to set the focal point, caption
+burn, poster frame and optional normalization, then save. Review the saved cut and
+destinations before starting the batch. YouTube uses 1280×720, square uses 1080×1080
+and Shorts, TikTok, Reels and Spotlight use 720×1280. A clip-specific fill overrides
+destination focus. Existing master exports are never replaced. Jobs encode sequentially
+within the project while editing continues. Reopen Produce for progress or cancellation.
+Retry repeats the whole batch from the same revision, keeping completed files.
+
+**Files & exports** includes each destination MP4, a JPEG, JSON QA report and, when
+cues are present, SRT and VTT. QA decodes the movie, verifies dimensions, checks
+duration and audio, and measures EBU loudness and peaks. Batch output requires FFmpeg
+with ebur128, volumedetect, MJPEG and optionally loudnorm. Normalization targets −16 LUFS
+and −1.5 dBTP. Peak warnings flag a possible overload. Review the result by ear and eye.
+Burning supports 256 cue intersections. Long lines and simultaneous captions may overlap.
+All unmuted tracks contribute captions. Keep duplicate speech off secondary tracks.
+
+The optional CLI commands `raycut PROJECT silence INDEX` and `raycut PROJECT transcribe INDEX`
+analyze a local audio-bearing source up to one hour. Silence uses −40 dB and 350 ms.
+Speech needs FFmpeg's asr filter and a trusted local PocketSphinx English model.
+Set RAYCUT_SPHINX_MODEL to the absolute directory containing en-us/, cmudict-en-us.dict
+and en-us.lm.bin, without spaces. Candidates are approximate and may be wrong.
+Nothing is downloaded or applied automatically. Other speech engines can supply SRT,
+WebVTT or timed JSON cues through the [production API](skills/raycut-video/SKILL.md#production-proposals-api-1).
+
+Run `raycut capabilities` for wire types, presets and limits. In the local CLI the user
+and agent share OS privileges. Approval records are attestations, not identity checks.
+Give an agent filesystem access only to the intended workspace. Keep private notes
+and media out of public repositories. New projects ignore assets/, media/, scratch/
+and exports/. Check existing ignore files before staging anything. Project JSON includes
+source and review notes.
 
 ## Timeline
 
@@ -157,11 +202,11 @@ project.json is version 2: tracks in order (the first is drawn on top), clips wi
 
 Use a private, locally owned folder and trusted media. The server binds to IPv4 loopback, checks Host and browser origin and accepts file bytes only via explicit upload. It has no authentication against other local processes. Do not proxy it or allow other users to change files while it runs. Regular-file and symlink checks assume no concurrent malicious filesystem swaps. FFmpeg is a native decoder without a separate sandbox. Update it regularly. Inputs use fixed demuxers and project-local hash filenames. Titles use literal text files with expansion disabled. Imported content cannot supply filter expressions.
 
-MP4/MOV/WebM, PNG/JPEG and WAV/MP3/M4A are accepted subject to decoder support. Limit 1 GiB per file, 256 assets, 16 tracks, 256 clips, 32 titles, one hour output and 15 minutes per FFmpeg process. Export is H.264/AAC 1280×720 or 720×1280. Rendering blocks edits. Preview rebuilds on request. Refresh and reopen after a CLI edit. A stale browser save returns a conflict. Titles have two poses with linear or smoothstep easing. Video tracks composite full frame; there is no picture-in-picture, transitions, footage animation, screen recording or arbitrary HTML, CSS or JavaScript composition.
+MP4/MOV/WebM, PNG/JPEG and WAV/MP3/M4A are accepted subject to decoder support. Limit 1 GiB per file, 256 assets, 16 tracks, 256 clips, 32 titles, one hour output and 15 minutes per FFmpeg process. Export is H.264/AAC 1280×720 or 720×1280. Direct preview and master export block edits. Delivery jobs run separately. Preview rebuilds on request. Refresh and reopen after a CLI edit. A stale browser save returns a conflict. Titles have two poses with linear or smoothstep easing. Video tracks support full frame and static insets. There are no transitions, footage animation, screen recording or arbitrary HTML, CSS or JavaScript composition.
 
 ## Design references
 
-[HyperFrames](https://github.com/heygen-com/hyperframes/blob/main/packages/core/src/runtime/previewSeek.ts) inspired seeking to an absolute composition time. [SceneFlow](https://github.com/pitso4u/SceneFlow/blob/main/index.html) informed the vanilla timeline inspector. [Inkstone](https://github.com/RasputinKaiser/inkstone) informed the shared edit document, history and revision receipts. [vflow](https://github.com/nerveband/vflow) informed post-render probing. [Vikado](https://github.com/koneb71/vikado) informed compiling bounded keyframes to FFmpeg expressions. [shotcut-mcp](https://github.com/NoBanks/shotcut-mcp) inspired handing an editable project back after agent edits. These six projects are design references only. RayCut's shell also draws on T3 Code and Raygent. The app mark is a line drawing after the Seal of Mercury in Agrippa's *Three Books of Occult Philosophy* (book II), web/seal.svg, with a reduced 16 px favicon in web/seal-small.svg. The local web/kit subset comes from [APV UI Kit v1](https://github.com/apv022/ui-kit/tree/4d00d0a2aae6a279055fbf35d90256897950159c/ui), © 2026 APV, [MIT](web/kit/LICENSE). It includes tokens, reset, base, layout, action and overlay styles, the toolbar rule, selected icons and the menu module. The redesign screenshots use [MDN's CC0 flower clip](https://interactive-examples.mdn.mozilla.net/media/cc0-videos/flower.mp4). The saved example remains synthetic.
+[HyperFrames](https://github.com/heygen-com/hyperframes/blob/main/packages/core/src/runtime/previewSeek.ts) inspired seeking to an absolute composition time. [SceneFlow](https://github.com/pitso4u/SceneFlow/blob/main/index.html) informed the vanilla timeline inspector. [Inkstone](https://github.com/RasputinKaiser/inkstone) informed the shared edit document, history and revision receipts. [vflow](https://github.com/nerveband/vflow) informed post-render probing. [Vikado](https://github.com/koneb71/vikado) informed compiling bounded keyframes to FFmpeg expressions. [shotcut-mcp](https://github.com/NoBanks/shotcut-mcp) inspired handing an editable project back after agent edits. These six projects are design references only. RayCut's shell also draws on T3 Code and Raygent. The app mark is a line drawing after the Seal of Mercury in Agrippa's *Three Books of Occult Philosophy* (book II), web/seal.svg, with a reduced 16 px favicon in web/seal-small.svg. The local web/kit subset comes from [APV UI Kit v1.1](https://github.com/apv022/ui-kit/tree/2571d567287c17d2cf32a00c1a52cc98c1f07747/ui), © 2026 APV, [MIT](web/kit/LICENSE). It includes the bundled stylesheet, selected icons and the menu module. The redesign screenshots use [MDN's CC0 flower clip](https://interactive-examples.mdn.mozilla.net/media/cc0-videos/flower.mp4). The saved example remains synthetic.
 
 See [test results and limits](TASKS.md), [Projects](evidence/projects.png), [the CLI edit](evidence/cli-edit.png) and [the exported sample](evidence/morning.mp4).
 

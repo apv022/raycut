@@ -106,3 +106,62 @@ builds are read and converted when saved.
 - Preview: <path>
 ## Next step
 ```
+
+## Production proposals (API 1)
+
+Run `raycut capabilities` for the installed command types, limits, destinations, states
+and example. Times are integer frames at 25 fps, zero based, with exclusive ends.
+Indexes are zero based. Use the JSON response's Revision for changes. Failures exit
+nonzero with Error. A stale request must be reviewed against the latest inspect result.
+
+For a batch use `raycut "$P" propose < request.json` instead of revise and multiple edits.
+The entire request targets a new named cut based on the main Revision. An identical replay
+returns the existing draft, including any later human edits to it. Changing the request
+requires a new name. A failed step leaves the main cut and existing drafts untouched.
+Review with `raycut --cut "Opening" "$P" inspect`, validate and preview as above. The owner
+can use the editor to promote the exact reviewed draft if main still matches its base.
+
+This sample starts with an empty project. Substitute the current hash and the SHA256 of an
+approved file staged directly in assets/. For a Gemini image or short clip obtained by
+the person, use the actual local basename, origin, usage terms, consent and disclosure.
+No API key or remote fetch is involved. Never claim approval on someone's behalf.
+
+```json
+{
+  "API": 1, "Op": "propose", "Name": "Opening", "Revision": "<main hash>",
+  "Steps": [
+    {"Op":"import","Name":"shot.mp4","SHA256":"<64 lowercase hex digits>",
+     "Source":{"Origin":"original shoot","Rights":"owned","Consent":"no people","Disclosure":"none","Approved":false}},
+    {"Op":"brief","Brief":{"Claims":[{"Statement":"Demo recorded locally","Reference":"production log, shot 1","Approved":false}],"Script":"The first cut","Shots":["Screen recording"]}},
+    {"Op":"transcript","Clip":{"Asset":0},"Cues":[{"In":10,"Out":60,"Text":"The first cut","Highlight":true,"Constraint":"Check screen for private information"}]},
+    {"Op":"select","Clip":{"Asset":0},"Index":0,"Track":"v1","At":0},
+    {"Op":"transform","Track":"v1","Index":0,"Clip":{"Transform":{"Fill":true,"X":0.45,"Y":0.5,"Light":0,"Color":1}}},
+    {"Op":"variants","Variants":[{"Platform":"youtube","Burn":true,"Normalize":true,"Poster":10},{"Platform":"shorts","Fill":true,"X":0.5,"Y":0.5,"Burn":true,"Poster":10}]}
+  ]
+}
+```
+
+- Import and relink steps use ordinary files directly under assets/. Relink also takes
+  Index and replaces the asset record. Recheck rights and transcription after replacement.
+  The regular CLI import and relink commands still accept explicit local paths.
+- `brief`, `variants`, `source` (asset Index) and `transcript` (Clip.Asset) replace their
+  respective records. For SRT or WebVTT supply Subtitles as a string instead of Cues.
+  Use plain, ordered, nonoverlapping text segments or words. Highlight and Constraint are
+  review notes. They never authorize a cut or enforce a usage restriction.
+- `select` inserts the cue at At with ripple. `splitcue` splits at its source In within
+  the matching clip whose timeline start is At. Both use Clip.Asset, cue Index and Track.
+  `raycut "$P" silence 0` and `raycut "$P" transcribe 0` return candidates without
+  saving. Check recognition against the source before making a transcript proposal.
+- Transform focus X/Y runs from 0 to 1. Fill crops, Mirror flips, Light runs from −1 to 1,
+  Color from 0 to 3 (1 normal). For an inset on an upper track use Size 0.05–1 and
+  Left/Top 0–1. Insets override Fill. Omit Transform to reset it via the transform operation.
+- For stored history use `edit` with Op compare and Name set to a snapshot hash. Read
+  Compared and Project together. Op rollback takes the same Name plus current Revision
+  and creates an undoable edit. Never roll back the owner's cut without instruction.
+- After explicit owner approval of that exact edit and destination list, local rendering
+  can be requested with `edit` and
+  `{"API":1,"Op":"queue","Name":"approved","Revision":"<reviewed hash>"}`.
+  Use `raycut "$P" job ID` or `raycut "$P" cancel ID`. To retry a failed or cancelled
+  batch, use `edit` with Op retry, Name set to the job ID and the same Revision.
+  Job.Completed contains paths relative to the project. Inspect levels, captions,
+  framing and rights before handing off. No posting or upload is part of RayCut.
