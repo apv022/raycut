@@ -47,7 +47,7 @@ curl -fsSL "file://$src/install.sh" | sh
 "$target" create Study >/dev/null
 project=$HOME/Projects/RayCut/Study
 cp "$src"/example/media/*.wav "$project/original.wav"
-"$target" "$project" import original.wav >/dev/null
+"$target" "$project" import "$project/original.wav" >/dev/null
 snapshot() { find "$HOME/Projects" -type f -exec sha256sum {} + | sort; sha256sum "$HOME/.gitconfig"; }
 snapshot > baseline
 original=$(sha256sum "$target")
