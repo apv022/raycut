@@ -119,7 +119,7 @@ func run(c Command, cut, name string, r io.Reader) (res Result) {
 			j := enqueue(p, id)
 			res.Job = &j
 		case "job", "cancel", "retry":
-			j := getJob(c.Name)
+			j := statusJob(c.Name)
 			if c.Op == "cancel" {
 				check(j.State == "queued" || j.State == "running", "job already finished")
 				save(jobPath(c.Name)+".cancel", []byte("cancel"))

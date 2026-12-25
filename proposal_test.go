@@ -48,3 +48,16 @@ func TestProposal(t *testing.T) {
 		t.Fatal("rollback")
 	}
 }
+
+func TestAbandonedJob(t *testing.T) {
+	old, _ := os.Getwd()
+	defer os.Chdir(old)
+	must(os.Chdir(t.TempDir()))
+	layout("Demo")
+	j := Job{ID: hash([]byte("test")), Revision: hash(nil), State: "running"}
+	j.save()
+	must(os.WriteFile(jobPath(j.ID)+".lock", nil, 0600))
+	if statusJob(j.ID).State != "failed" {
+		t.Fatal("stale job still running")
+	}
+}

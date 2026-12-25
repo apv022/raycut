@@ -27,6 +27,32 @@ func getJob(id string) Job {
 	check(id == j.ID && hashRE.MatchString(j.Revision), "invalid job record")
 	return j
 }
+
+// The parent passes the locked descriptor to the worker before returning.
+// A reboot or hard stop releases it, so a stale job becomes retryable.
+func statusJob(id string) Job {
+	j := getJob(id)
+	if j.State != "running" && j.State != "queued" {
+		return j
+	}
+	path := jobPath(id) + ".lock"
+	if _, e := os.Lstat(path); os.IsNotExist(e) {
+		return j
+	}
+	regular(path)
+	lock, e := os.Open(path)
+	must(e)
+	defer lock.Close()
+	if syscall.Flock(int(lock.Fd()), syscall.LOCK_EX|syscall.LOCK_NB) == nil {
+		j = getJob(id)
+		if j.State == "running" || j.State == "queued" {
+			j.State = "failed"
+			j.Error = "render worker stopped before completion"
+			j.save()
+		}
+	}
+	return j
+}
 func (j Job) save() { save(jobPath(j.ID), encode(j)) }
 func enqueue(p Project, id string) (j Job) {
 	p.ready()
@@ -35,8 +61,13 @@ func enqueue(p Project, id string) (j Job) {
 	_, e := rand.Read(nonce[:])
 	must(e)
 	j = Job{ID: hash(nonce[:]), Revision: id, State: "queued", Total: len(p.Variants)}
+	lock, e := os.OpenFile(jobPath(j.ID)+".lock", os.O_CREATE|os.O_EXCL|os.O_RDWR, 0600)
+	must(e)
+	defer lock.Close()
+	must(syscall.Flock(int(lock.Fd()), syscall.LOCK_EX))
 	j.save()
 	cmd := exec.Command("/proc/self/exe", "--render-job", j.ID)
+	cmd.ExtraFiles = []*os.File{lock}
 	cmd.SysProcAttr = &syscall.SysProcAttr{Setsid: true}
 	if e = cmd.Start(); e != nil {
 		j.State = "failed"
@@ -55,6 +86,14 @@ func worker(id string) {
 	for _, path := range []string{"scratch", "media", "exports"} {
 		dir(path)
 	}
+	lease := os.NewFile(3, "worker lease")
+	check(lease != nil, "missing worker lease")
+	defer lease.Close()
+	info, e := lease.Stat()
+	must(e)
+	expected, e := os.Lstat(jobPath(id) + ".lock")
+	must(e)
+	check(os.SameFile(info, expected) && syscall.Flock(3, syscall.LOCK_EX|syscall.LOCK_NB) == nil, "invalid worker lease")
 	j := getJob(id)
 	check(j.State == "queued", "job already started")
 	ctx, cancel := context.WithCancel(context.Background())
