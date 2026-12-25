@@ -29,18 +29,19 @@ type Command struct {
 	Title                                         Title
 }
 type Result struct {
-	Analysis *Analysis `json:",omitempty"`
-	Job      *Job      `json:",omitempty"`
-	API      int
-	Compared *Project `json:",omitempty"`
-	Project  Project
-	Revision string
-	Output   string
-	Error    string
-	Missing  []int
-	Redo     bool
-	Path     string
-	Cut      string
+	ProxyAssets []int     `json:",omitempty"`
+	Analysis    *Analysis `json:",omitempty"`
+	Job         *Job      `json:",omitempty"`
+	API         int
+	Compared    *Project `json:",omitempty"`
+	Project     Project
+	Revision    string
+	Output      string
+	Error       string
+	Missing     []int
+	Redo        bool
+	Path        string
+	Cut         string
 }
 
 var mutex sync.Mutex
@@ -132,12 +133,15 @@ func (files *additions) ingest(name string, r io.Reader) Asset {
 	}
 	return a
 }
-func verify(file string) {
+func digest(file string) string {
 	f, e := os.Open(file)
 	must(e)
 	defer f.Close()
 	h := sha256.New()
 	_, e = io.Copy(h, f)
 	must(e)
-	check(fmt.Sprintf("%x", h.Sum(nil)) == filepath.Base(file)[:64], "source changed: "+file)
+	return fmt.Sprintf("%x", h.Sum(nil))
+}
+func verify(file string) {
+	check(digest(file) == filepath.Base(file)[:64], "source changed: "+file)
 }

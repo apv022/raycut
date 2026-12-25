@@ -84,7 +84,7 @@ func (files *additions) publish(file string, b []byte) {
 	*files = append(*files, file)
 }
 func deliver(p Project, id string, v Variant) Delivery {
-	out := renderVariant(p, id, v.Platform, v)
+	out := renderVariant(p, id, v.Platform, v, nil)
 	files := additions{out}
 	defer files.abort()
 	base := strings.TrimSuffix(out, ".mp4")

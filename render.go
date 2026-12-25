@@ -71,10 +71,7 @@ func sec(n int) string { return fmt.Sprintf("%.2f", float64(n)/fps) }
 
 // render composites the tracks bottom to top (the first track covers the rest), mixes the
 // audio of every unmuted clip and draws the titles over the picture.
-func render(p Project, id, op string) string {
-	return renderVariant(p, id, op, Variant{})
-}
-func renderVariant(p Project, id, op string, v Variant) string {
+func renderVariant(p Project, id, op string, v Variant, proxyAssets *[]int) string {
 	total := p.Length()
 	check(total > 0, "add a clip or title first")
 	if miss := p.missing(); len(miss) > 0 {
@@ -92,6 +89,7 @@ func renderVariant(p Project, id, op string, v Variant) string {
 		w, h = wh[0], wh[1]
 	}
 	args := []string{"-v", "error", "-nostdin", "-filter_complex_threads", "2"}
+	sources := map[string]string{}
 	var graph []string
 	add := func(s string, a ...any) { graph = append(graph, fmt.Sprintf(s, a...)) }
 	add("color=c=black:s=%dx%d:r=25:d=%s,format=yuv420p[pic]", w, h, sec(total))
@@ -108,6 +106,15 @@ func renderVariant(p Project, id, op string, v Variant) string {
 			if !seen[file] {
 				verify(file)
 				seen[file] = true
+				if op == "preview" && a.Kind == "video" {
+					if path := cachedProxy(a); path != "" {
+						sources[file] = path
+						*proxyAssets = append(*proxyAssets, c.Asset)
+					}
+				}
+			}
+			if path := sources[file]; path != "" {
+				file = path
 			}
 			if a.Kind == "photo" {
 				args = append(args, "-loop", "1", "-framerate", "25")
@@ -201,6 +208,15 @@ func renderVariant(p Project, id, op string, v Variant) string {
 	must(e)
 	must(script.Close())
 	args = append(args, "-filter_complex_script", script.Name(), "-map", last, "-map", "[sound]", "-r", "25", "-c:v", "libx264", "-threads", "3", "-preset", "veryfast", "-crf", "19", "-pix_fmt", "yuv420p", "-c:a", "aac", "-movflags", "+faststart", "-t", sec(total), "-y", tmp.Name())
+	encodeMovie(args)
+	a := probe(tmp.Name(), ".mp4")
+	check(a.Audio && a.Kind == "video" && a.Frames >= total-1 && a.Frames <= total+1, "render failed duration/audio verification")
+	out := "exports/" + op + "-" + id[:12] + "-" + filepath.Base(tmp.Name())
+	must(os.Link(tmp.Name(), out))
+	return out
+}
+
+func encodeMovie(args []string) {
 	if renderProgress == nil {
 		tool("ffmpeg", args...)
 	} else {
@@ -224,9 +240,4 @@ func renderVariant(p Project, id, op string, v Variant) string {
 		}
 		must(scan.Err())
 	}
-	a := probe(tmp.Name(), ".mp4")
-	check(a.Audio && a.Kind == "video" && a.Frames >= total-1 && a.Frames <= total+1, "render failed duration/audio verification")
-	out := "exports/" + op + "-" + id[:12] + "-" + filepath.Base(tmp.Name())
-	must(os.Link(tmp.Name(), out))
-	return out
 }

@@ -1313,7 +1313,7 @@ function build(op) {
         })
         preview = movie(r.Output.split('/').pop())
         await update(r)
-        message(r.Output)
+        message(r.ProxyAssets?.length ? `Preview ready · ${r.ProxyAssets.length} proxy source(s)` : r.Output)
         $('video').play().catch(() => {})
     })
 }
@@ -1492,7 +1492,7 @@ function sourceJob(op, asset, button, status, done) {
             while (button.isConnected && sheet.open && revision === rev) {
                 const {Job:j} = await api('job',{Name:id})
                 if (!button.isConnected || !sheet.open || revision !== rev) return
-                status.textContent = j.Error || [j.State, j.Current].filter(Boolean).join(' · ')
+                status.textContent = j.Error || [j.State, j.Current, j.Frames ? Math.floor(100*j.Frame/j.Frames)+'%' : ''].filter(Boolean).join(' · ')
                 if (!['running','queued'].includes(j.State)) {
                     id = null
                     button.textContent = label
@@ -1550,6 +1550,10 @@ function production(tab, asset = selectedSource(), draft = null) {
         body = `<select id=sourcePick aria-label="Source asset">${p.Assets.map((v, i) => `<option value=${i} ${i === asset ? 'selected' : ''}>${esc(v.Name)}</option>`).join('')}</select>`
         if (tab === 'Sources')
             body +=
+                (a.Kind === 'video' ? `<fieldset><b>Preview media</b>
+                <small>Local 640 px proxy · 512 MiB project limit. Exports use original media.</small>
+                <div class=row><button type=button id=proxy>Build proxy</button><button type=button id=purge>Clear all proxies</button></div>
+                <output id=proxyStatus role=status></output></fieldset>` : '') +
                 '<p>Record the origin, usage rights, consent and AI disclosure. Enter “none” where applicable.</p>' +
                 ['Origin', 'Rights', 'Consent', 'Disclosure'].map((k) => field(k, source[k])).join('') +
                 tick('Approved', 'Cleared for the planned use', source.Approved)
@@ -1594,6 +1598,18 @@ function production(tab, asset = selectedSource(), draft = null) {
             }
         })
     all('.prodTabs button').forEach((b) => (b.onclick = () => production(b.textContent, asset)))
+    if ($('#proxy')) {
+        sourceJob('proxy', asset, $('#proxy'), $('#proxyStatus'), j => {
+            $('#proxyStatus').textContent = `Ready · ${(j.Proxy.Bytes / 1048576).toFixed(2)} MiB · Rebuild preview to use`
+        })
+        $('#purge').onclick = () => {
+            if (!confirm('Clear all preview proxies for this project? Original media and exports stay in place.')) return
+            act(async () => {
+                await api('clearproxies', {API:1, Revision:rev})
+                $('#proxyStatus').textContent = 'Cleared all project proxies'
+            })
+        }
+    }
     if ($('#sourcePick')) $('#sourcePick').onchange = (e) => production(tab, +e.target.value)
     if (draft) all('.cue button').forEach(b => b.disabled = true)
     if ($('#speech')) sourceJob('speech', asset, $('#speech'), $('#speechStatus'), j => {

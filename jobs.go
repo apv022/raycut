@@ -11,6 +11,7 @@ import (
 )
 
 type Job struct {
+	Proxy                               *ProxyInfo `json:",omitempty"`
 	Kind                                string
 	Asset                               int
 	Draft                               *Analysis `json:",omitempty"`
@@ -63,6 +64,8 @@ func enqueue(p Project, id, kind string, asset int) (j Job) {
 	case "queue", "":
 		p.ready()
 		total = len(p.Variants)
+	case "proxy":
+		check(asset >= 0 && asset < len(p.Assets) && p.Assets[asset].Kind == "video" && p.Assets[asset].Frames <= maxFrames, "choose a video source up to one hour")
 	case "speech":
 		check(asset >= 0 && asset < len(p.Assets) && p.Assets[asset].Audio, "choose a source with audio")
 	default:
@@ -151,6 +154,13 @@ func worker(id string) {
 	}
 	p, _ := loadHistory(j.Revision)
 	j.State = "running"
+	renderProgress = func(n int) { j.Frame = n; j.save() }
+	if j.Kind == "proxy" {
+		buildProxy(p.Assets[j.Asset], &j)
+		j.State = "complete"
+		j.Current = ""
+		return
+	}
 	if j.Kind == "speech" {
 		j.Current = "transcribing"
 		j.save()
@@ -164,7 +174,7 @@ func worker(id string) {
 	}
 	p.ready()
 	j.Frames = p.Length()
-	renderProgress = func(n int) { j.Frame = n; j.save() }
+
 	for _, v := range p.Variants {
 		must(ctx.Err())
 		j.Frame = 0

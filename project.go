@@ -114,7 +114,10 @@ func run(c Command, cut, name string, r io.Reader) (res Result) {
 		}
 		check(c.Revision == "" || c.Revision == id, "project changed, reload before editing")
 		switch c.Op {
-		case "speech":
+		case "clearproxies":
+			check(c.Revision == id, "provide the current revision")
+			clearProxies()
+		case "speech", "proxy":
 			check(c.Revision == id, "provide the current revision")
 			j := enqueue(p, id, c.Op, c.Index)
 			res.Job = &j
@@ -150,7 +153,7 @@ func run(c Command, cut, name string, r io.Reader) (res Result) {
 				panic(fmt.Sprintf("missing media: %s (media/%s)", p.Assets[i].Name, p.Assets[i].File))
 			}
 		case "export", "preview":
-			res.Output = render(p, id, c.Op)
+			res.Output = renderVariant(p, id, c.Op, Variant{}, &res.ProxyAssets)
 		case "revise":
 			check(cut == "" || c.Name != cut, "choose a new revision name")
 			check(os.MkdirAll("revisions", 0700) == nil, "cannot create revisions folder")
