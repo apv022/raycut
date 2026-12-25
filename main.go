@@ -14,6 +14,9 @@ import (
 )
 
 type Command struct {
+	Source                                        *Source   `json:",omitempty"`
+	Brief                                         *Brief    `json:",omitempty"`
+	Variants                                      []Variant `json:",omitempty"`
 	Cues                                          []Cue     `json:",omitempty"`
 	Subtitles                                     string    `json:",omitempty"`
 	API                                           int       `json:",omitempty"`
@@ -26,6 +29,7 @@ type Command struct {
 	Title                                         Title
 }
 type Result struct {
+	Job      *Job `json:",omitempty"`
 	API      int
 	Compared *Project `json:",omitempty"`
 	Project  Project

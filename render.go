@@ -13,8 +13,11 @@ import (
 	"time"
 )
 
+// Only dedicated worker processes replace this context.
+var renderContext = context.Background()
+
 func tool(bin string, args ...string) []byte {
-	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Minute)
+	ctx, cancel := context.WithTimeout(renderContext, 15*time.Minute)
 	defer cancel()
 	cmd := exec.CommandContext(ctx, bin, args...)
 	var err bytes.Buffer
@@ -67,6 +70,9 @@ func sec(n int) string { return fmt.Sprintf("%.2f", float64(n)/fps) }
 // render composites the tracks bottom to top (the first track covers the rest), mixes the
 // audio of every unmuted clip and draws the titles over the picture.
 func render(p Project, id, op string) string {
+	return renderVariant(p, id, op, Variant{})
+}
+func renderVariant(p Project, id, op string, v Variant) string {
 	total := p.Length()
 	check(total > 0, "add a clip or title first")
 	if miss := p.missing(); len(miss) > 0 {
@@ -79,6 +85,9 @@ func render(p Project, id, op string) string {
 	}
 	if p.Aspect == "9:16" {
 		w, h = h, w
+	}
+	if wh, ok := sizes[v.Platform]; ok {
+		w, h = wh[0], wh[1]
 	}
 	args := []string{"-v", "error", "-nostdin", "-filter_complex_threads", "2"}
 	var graph []string
@@ -107,6 +116,16 @@ func render(p Project, id, op string) string {
 			args = append(args, input(file, filepath.Ext(file))...)
 			if t.Kind == "video" {
 				fit := fmt.Sprintf("scale=%d:%d:force_original_aspect_ratio=decrease:force_divisible_by=2,pad=%d:%d:(ow-iw)/2:(oh-ih)/2", w, h, w, h)
+				if v.Fill && (c.Transform == nil || !c.Transform.Fill) {
+					f := Transform{Color: 1}
+					if c.Transform != nil {
+						f = *c.Transform
+					}
+					f.Fill = true
+					f.X = v.X
+					f.Y = v.Y
+					c.Transform = &f
+				}
 				if f := c.Transform; f != nil {
 					if f.Fill {
 						fit = fmt.Sprintf("scale=%d:%d:force_original_aspect_ratio=increase:force_divisible_by=2,crop=%d:%d:(iw-ow)*%f:(ih-oh)*%f", w, h, w, h, f.X, f.Y)
@@ -131,7 +150,19 @@ func render(p Project, id, op string) string {
 			n++
 		}
 	}
-	add("%samix=inputs=%d:duration=first:normalize=0[sound]", mix, strings.Count(mix, "["))
+	normal := ""
+	if v.Normalize {
+		normal = ",loudnorm=I=-16:TP=-1.5:LRA=11,aresample=48000"
+	}
+	add("%samix=inputs=%d:duration=first:normalize=0%s[sound]", mix, strings.Count(mix, "["), normal)
+	if v.Burn {
+		cues := p.captions()
+		check(len(cues) <= 256, "burn up to 256 captions per cut")
+		pose := Pose{X: .5, Y: .8, Scale: .68, Opacity: 1}
+		for _, q := range cues {
+			p.Titles = append(p.Titles, Title{Text: q.Text, Start: q.In, Frames: q.Out - q.In, From: pose, To: pose})
+		}
+	}
 	for i, t := range p.Titles {
 		f, e := os.CreateTemp("scratch", "text")
 		must(e)
@@ -153,7 +184,13 @@ func render(p Project, id, op string) string {
 	must(e)
 	tmp.Close()
 	defer os.Remove(tmp.Name())
-	args = append(args, "-filter_complex", strings.Join(graph, ";"), "-map", last, "-map", "[sound]", "-r", "25", "-c:v", "libx264", "-threads", "3", "-preset", "veryfast", "-crf", "19", "-pix_fmt", "yuv420p", "-c:a", "aac", "-movflags", "+faststart", "-t", sec(total), "-y", tmp.Name())
+	script, e := os.CreateTemp("scratch", "graph")
+	must(e)
+	defer os.Remove(script.Name())
+	_, e = script.WriteString(strings.Join(graph, ";"))
+	must(e)
+	must(script.Close())
+	args = append(args, "-filter_complex_script", script.Name(), "-map", last, "-map", "[sound]", "-r", "25", "-c:v", "libx264", "-threads", "3", "-preset", "veryfast", "-crf", "19", "-pix_fmt", "yuv420p", "-c:a", "aac", "-movflags", "+faststart", "-t", sec(total), "-y", tmp.Name())
 	tool("ffmpeg", args...)
 	a := probe(tmp.Name(), ".mp4")
 	check(a.Audio && a.Kind == "video" && a.Frames >= total-1 && a.Frames <= total+1, "render failed duration/audio verification")

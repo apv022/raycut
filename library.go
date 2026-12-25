@@ -308,7 +308,7 @@ func layout(name string) {
 		must(os.Mkdir(x, 0700))
 	}
 	save("VIDEO.md", []byte(fmt.Sprintf(videoTemplate, strings.ReplaceAll(name, "\n", " "))))
-	save(".gitignore", []byte("# Large media and renders stay out of Git. project.json, revisions/, VIDEO.md,\n# script/, research/ and assets/ are the part worth versioning.\nmedia/\nexports/\nscratch/\n"))
+	save(".gitignore", []byte("# Large media and renders stay out of Git. project.json, revisions/, VIDEO.md,\n# script/, research/ are the part worth versioning.\nassets/\nmedia/\nexports/\nscratch/\n"))
 }
 
 const videoTemplate = `# %s

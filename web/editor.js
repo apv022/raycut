@@ -337,7 +337,7 @@ async function update(r) {
     if (!item) throw Error('Project unavailable. Reload.')
     const revisions = await api('revisions')
     if (!preview) {
-        const match = item.Exports.find(x => x.includes('-' + rev.slice(0, 12) + '-'))
+        const match = item.Exports.find(x => /^(preview|export)-.*\.mp4$/.test(x) && x.includes('-' + rev.slice(0, 12) + '-'))
         if (match) preview = movie(match)
     }
     total = p.Tracks.reduce((n, t) => Math.max(n, ...t.Clips.map(c => c.Start + c.Frames)), 0)

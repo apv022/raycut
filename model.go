@@ -19,7 +19,8 @@ import (
 // opens: decodeProject converts it in memory, and the file is written as version 2 only
 // when an edit is saved. The first such save keeps the original bytes in scratch/.
 type Asset struct {
-	Cues             []Cue `json:",omitempty"`
+	Source           *Source `json:",omitempty"`
+	Cues             []Cue   `json:",omitempty"`
 	Name, File, Kind string
 	Frames           int
 	Audio            bool
@@ -42,6 +43,8 @@ type Title struct {
 	Ease          string
 }
 type Project struct {
+	Brief    *Brief    `json:",omitempty"`
+	Variants []Variant `json:",omitempty"`
 	Proposal *Proposal `json:",omitempty"`
 	Name     string
 	Version  int
@@ -123,6 +126,7 @@ func (p Project) Length() int {
 }
 
 func (p Project) validate() {
+	p.review()
 	check(len(strings.TrimSpace(p.Name)) > 0 && len(p.Name) <= 100, "name required, max 100 bytes")
 	check(p.Version == 2 && (p.Aspect == "16:9" || p.Aspect == "9:16"), "need version 2 and aspect 16:9 or 9:16")
 	check(p.Parent == "" || hashRE.MatchString(p.Parent), "bad history ID")
@@ -247,6 +251,16 @@ func overlapCheck(t *Track, c Clip, skip int) {
 func (p *Project) edit(c Command) {
 	i := c.Index
 	switch c.Op {
+	case "brief":
+		p.Brief = c.Brief
+		return
+	case "variants":
+		p.Variants = c.Variants
+		return
+	case "source":
+		check(c.Index >= 0 && c.Index < len(p.Assets), "unknown asset")
+		p.Assets[c.Index].Source = c.Source
+		return
 	case "transcript", "select", "splitcue":
 		p.transcript(c)
 		return

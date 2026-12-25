@@ -109,6 +109,21 @@ func run(c Command, cut, name string, r io.Reader) (res Result) {
 		id := hash(old)
 		check(c.Revision == "" || c.Revision == id, "project changed, reload before editing")
 		switch c.Op {
+		case "queue":
+			check(c.Revision == id && c.API == 1 && c.Name == "approved", "approve the exact API 1 revision and destinations")
+			j := enqueue(p, id)
+			res.Job = &j
+		case "job", "cancel", "retry":
+			j := getJob(c.Name)
+			if c.Op == "cancel" {
+				check(j.State == "queued" || j.State == "running", "job already finished")
+				save(jobPath(c.Name)+".cancel", []byte("cancel"))
+			} else if c.Op == "retry" {
+				check(j.State == "failed" || j.State == "cancelled", "retry a failed or cancelled job")
+				check(j.Revision == id && c.Revision == id, "review the changed cut first")
+				j = enqueue(p, id)
+			}
+			res.Job = &j
 		case "inspect":
 		case "propose":
 			check(cut == "", "propose against main")

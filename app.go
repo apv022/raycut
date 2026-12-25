@@ -47,7 +47,7 @@ func enter(path string) {
 	}
 }
 
-var movie = regexp.MustCompile(`^exports/(preview|export)-[0-9a-f]{12}-render[0-9]+\.mp4$`)
+var movie = regexp.MustCompile(`^exports/(preview|export|youtube|square|shorts|tiktok|reels|spotlight)-[0-9a-f]{12}-render[0-9]+\.(mp4|srt|vtt|jpg|json)$`)
 
 // All changes to the process working directory, including movie reads, hold mutex.
 // Child processes inherit only the chosen project as their working directory.
@@ -127,7 +127,13 @@ func sendMovie(w http.ResponseWriter, r *http.Request, s, path string) {
 	defer f.Close()
 	info, e := f.Stat()
 	must(e)
-	w.Header().Set("Content-Type", "video/mp4")
+	w.Header().Set("X-Content-Type-Options", "nosniff")
+	if filepath.Ext(path) == ".mp4" {
+		w.Header().Set("Content-Type", "video/mp4")
+	} else {
+		w.Header().Set("Content-Type", "application/octet-stream")
+		w.Header().Set("Content-Disposition", "attachment")
+	}
 	http.ServeContent(w, r, path, info.ModTime(), f)
 }
 
@@ -294,6 +300,10 @@ func main() {
 		}
 	}()
 	a := os.Args[1:]
+	if len(a) == 2 && a[0] == "--render-job" {
+		worker(a[1])
+		return
+	}
 	if len(a) == 1 && a[0] == "capabilities" {
 		os.Stdout.Write(encode(capabilities()))
 		return
@@ -425,6 +435,9 @@ func main() {
 	name := ""
 	var src io.Reader
 	switch c.Op {
+	case "job", "cancel":
+		check(len(a) == 2, "provide job ID")
+		c.Name = a[1]
 	case "propose":
 		check(len(a) == 1, "pipe a proposal on stdin")
 		b, e := io.ReadAll(io.LimitReader(os.Stdin, 2<<20+1))
@@ -435,7 +448,7 @@ func main() {
 	case "edit":
 		check(len(a) == 2, "edit needs JSON")
 		decode([]byte(a[1]), &c)
-		check(!slices.Contains([]string{"list", "init", "import", "relink", "undo", "redo", "revise", "promote", "done", "active"}, c.Op), "use the standalone command")
+		check(!slices.Contains([]string{"list", "init", "import", "relink", "undo", "redo", "revise", "done", "active"}, c.Op), "use the standalone command")
 	case "rename", "revise", "promote":
 		check(len(a) == 2, "provide a name")
 		c.Name = a[1]
