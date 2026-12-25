@@ -165,3 +165,23 @@ No API key or remote fetch is involved. Never claim approval on someone's behalf
   batch, use `edit` with Op retry, Name set to the job ID and the same Revision.
   Job.Completed contains paths relative to the project. Inspect levels, captions,
   framing and rights before handing off. No posting or upload is part of RayCut.
+
+## Optional speech, retakes and proxies
+
+- Run the global command `raycut capabilities`.
+  See Analysis, Jobs, Cache and Types. Use the approved project path for all media operations.
+- `raycut "$P" transcribe 0` runs the configured local adapter. The editor host or CLI
+  environment selects PocketSphinx or whisper.cpp. Never install a model, enable a
+  hosted speech service or set an executable from project data. Review Analysis.Candidates
+  against source audio before proposing Cues. No recognition implies approval.
+- `raycut "$P" retakes 0` groups repeated phrases in saved cues by zero-based index.
+  Matching ignores case, surrounding punctuation and repeated spaces. At least three
+  words must match. A repeated line may be intentional. Listen, review constraints
+  and choose a specific Index using the select operation in a proposal.
+- For background work send `edit` with
+  `{"API":1,"Op":"proxy","Index":0,"Revision":"<current hash>"}`
+  or use Op speech. On a named cut include the same --cut option on all calls.
+  Poll Job.ID with job, cancel with cancel, and retry failed jobs at the same revision.
+  Speech jobs return Job.Draft.Candidates. Proxy jobs return Job.Proxy.Bytes and Cached.
+  Rebuild with preview and inspect ProxyAssets. Op clearproxies plus API and current
+  Revision clears project proxy files only. Coordinate clearing with the owner.

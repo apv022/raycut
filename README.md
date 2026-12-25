@@ -80,13 +80,57 @@ and −1.5 dBTP. Peak warnings flag a possible overload. Review the result by ea
 Burning supports 256 cue intersections. Long lines and simultaneous captions may overlap.
 All unmuted tracks contribute captions. Keep duplicate speech off secondary tracks.
 
+### Optional local speech and preview acceleration
+
+Open **Produce → Captions** and select a source with sound. **Transcribe locally** runs
+a cancellable job. Leave the sheet open for the result. Review the machine draft,
+correct names and frame ranges, and choose **Save captions** to replace existing cues.
+Close the sheet to discard unsaved changes. Undo restores the previous captions.
+Local job records can contain private transcript text and stay under scratch/.
+
+For Whisper, set these variables on the computer running RayCut before starting the
+editor or CLI. Supply trusted, regular local files that you already have permission to use.
+RayCut never downloads a model or runs an executable named by a project.
+
+```sh
+export RAYCUT_STT=whisper
+export RAYCUT_WHISPER_BIN=/absolute/path/to/whisper-cli
+export RAYCUT_WHISPER_MODEL=/absolute/path/to/ggml-tiny.en.bin
+# Optional vocabulary hint, up to 512 bytes
+export RAYCUT_WHISPER_PROMPT='RayCut, APV, FFmpeg'
+raycut
+```
+
+Tested with whisper.cpp v1.7.6 and Tiny English, CPU only, four threads.
+English is the CLI default. FFmpeg extracts 16 kHz mono PCM to a temporary file.
+Allow about 115 MB for an hour of speech. Each subprocess has a 15-minute timeout.
+A vocabulary hint can bias recognition. Always check the words against the audio.
+See the [draft editor](evidence/speech.png) and [benchmark](tests/speech.py).
+
 The optional CLI commands `raycut PROJECT silence INDEX` and `raycut PROJECT transcribe INDEX`
 analyze a local audio-bearing source up to one hour. Silence uses −40 dB and 350 ms.
-Speech needs FFmpeg's asr filter and a trusted local PocketSphinx English model.
-Set RAYCUT_SPHINX_MODEL to the absolute directory containing en-us/, cmudict-en-us.dict
-and en-us.lm.bin, without spaces. Candidates are approximate and may be wrong.
-Nothing is downloaded or applied automatically. Other speech engines can supply SRT,
-WebVTT or timed JSON cues through the [production API](skills/raycut-video/SKILL.md#production-proposals-api-1).
+For the older PocketSphinx adapter leave RAYCUT_STT unset or choose sphinx. It requires
+FFmpeg's asr filter and RAYCUT_SPHINX_MODEL set to a local absolute directory
+containing en-us/, cmudict-en-us.dict and en-us.lm.bin, without spaces.
+Other speech engines can supply SRT, WebVTT or timed JSON cues through the
+[production API](skills/raycut-video/SKILL.md#production-proposals-api-1).
+
+For slow video sources choose **Produce → Sources → Build proxy**.
+Keep that sheet open for progress and cancellation. Rebuild Preview when ready.
+The [proxy controls](evidence/proxy.png) also clear the project's cached proxies.
+The editor uses a 25 fps H.264 copy up to 640 pixels on the longer edge with AAC
+when the source has sound. Only preview renders use proxies. The source still,
+transcription, master and deliveries use originals. Cached files live under scratch/.
+The key includes a recipe version and the original's content-addressed filename.
+Edits reuse unchanged source proxies. Relinking different contents changes the key.
+RayCut checks source and proxy hashes and falls back to the original on cache damage.
+Previously rendered preview movies are separate exports and remain on disk.
+
+Limits are one hour per video, 128 MiB per proxy and 512 MiB of proxy files per
+project. A build reserves 256 MiB free at its initial space check. Clear proxies
+before retrying a full cache. Very long or detailed clips may exceed the per-file
+limit. The [benchmark](tests/proxy.py) compares three previews each way, tests
+corruption and cancellation, and checks original export fidelity.
 
 Run `raycut capabilities` for wire types, presets and limits. In the local CLI the user
 and agent share OS privileges. Approval records are attestations, not identity checks.

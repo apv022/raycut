@@ -78,8 +78,22 @@ cli([project, 'propose'], { ...request, Steps: [request.Steps[0], { Op: 'split',
 t.ok(!readdirSync(join(project, 'media')).length, 'invalid step rolled back imported files')
 const draft = cli([project, 'propose'], request)
 t.ok(cli([project, 'inspect']).Revision === base.Revision, 'rejections and proposals leave main intact')
+action({ Op: 'promote', Name: 'First', SHA256: base.Revision, Revision: base.Revision }, true)
+t.ok(cli([project, 'inspect']).Revision === base.Revision, 'wrong draft hash cannot promote')
 const main = action({ Op: 'promote', Name: 'First', SHA256: draft.Revision, Revision: base.Revision })
 const Revision = main.Revision
+const queue = { API: 1, Op: 'queue', Revision, Name: 'approved' }
+action({ ...queue, Name: 'not reviewed' }, true)
+action({ ...queue, Revision: base.Revision }, true)
+for (const change of [
+    { Op: 'source', Index: 0, Source: { ...Source, Approved: false } },
+    { Op: 'brief', Brief: { Claims: [{ Statement: 'Draft only', Reference: 'pending', Approved: false }] } },
+]) {
+    const altered = action({ ...change, Revision })
+    const refusal = action({ ...queue, Revision: altered.Revision }, true)
+    t.ok(refusal.Error.includes('review'), 'reject unresolved ' + change.Op)
+    t.ok(cli([project, 'undo']).Revision === Revision, 'restore exact approved cut')
+}
 const master = cli([project, 'export'])
 t.ok(t.probe(master.Output).streams[0].width === 1280, 'master exported')
 const job = action({ API: 1, Op: 'queue', Name: 'approved', Revision }).Job
