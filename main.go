@@ -14,6 +14,9 @@ import (
 )
 
 type Command struct {
+	API                                           int       `json:",omitempty"`
+	SHA256                                        string    `json:",omitempty"`
+	Steps                                         []Command `json:",omitempty"`
 	Name, Op, Track, Dest, Kind, Aspect, Revision string
 	Index, To, At                                 int
 	Mute                                          bool
@@ -21,6 +24,8 @@ type Command struct {
 	Title                                         Title
 }
 type Result struct {
+	API      int
+	Compared *Project `json:",omitempty"`
 	Project  Project
 	Revision string
 	Output   string
@@ -68,6 +73,7 @@ func read(name string) []byte {
 	return b
 }
 func save(name string, b []byte) {
+	check(len(b) <= 2<<20, "document exceeds 2 MiB")
 	f, e := os.CreateTemp("scratch", ".edit")
 	must(e)
 	defer os.Remove(f.Name())

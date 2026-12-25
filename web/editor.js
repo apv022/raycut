@@ -412,10 +412,10 @@ async function update(r) {
         if (!confirm(`Replace the main cut with revision “${cut}”? The current main cut stays in its undo history.`)) return
         task(async () => {
             const name = cut
-            cut = ''
             const r = await api('promote', {
-                Name: name
-            })
+                Name: name, SHA256: rev, Revision: p.Proposal?.Base
+            }, null, {cut: ''})
+            cut = ''
             preview = ''
             await update(r)
             message('Main cut now matches ' + name)

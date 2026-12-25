@@ -24,6 +24,7 @@ type Asset struct {
 	Audio            bool
 }
 type Clip struct {
+	Transform                      *Transform `json:",omitempty"`
 	Asset, In, Frames, Start, Fade int
 	Gain                           float64
 }
@@ -40,15 +41,16 @@ type Title struct {
 	Ease          string
 }
 type Project struct {
-	Name    string
-	Version int
-	Aspect  string
-	Assets  []Asset
-	Tracks  []Track `json:",omitempty"`
-	Video   []Clip  `json:",omitempty"`
-	Music   []Clip  `json:",omitempty"`
-	Titles  []Title
-	Parent  string
+	Proposal *Proposal `json:",omitempty"`
+	Name     string
+	Version  int
+	Aspect   string
+	Assets   []Asset
+	Tracks   []Track `json:",omitempty"`
+	Video    []Clip  `json:",omitempty"`
+	Music    []Clip  `json:",omitempty"`
+	Titles   []Title
+	Parent   string
 }
 
 const fps = 25
@@ -142,13 +144,16 @@ func (p Project) validate() {
 			check(c.Asset >= 0 && c.Asset < len(p.Assets), "unknown asset index")
 			a := p.Assets[c.Asset]
 			check(t.Kind == "video" && a.Kind != "audio" || t.Kind == "audio" && a.Audio, "put pictures on video tracks and sound on audio tracks")
-			check(c.In >= 0 && c.Frames > 0 && c.Frames <= a.Frames && c.In <= a.Frames-c.Frames && c.Start >= 0 && end(c) <= maxFrames, "trim outside source or past one hour (frames)")
+			if f := c.Transform; f != nil {
+				check(t.Kind == "video" && f.X >= 0 && f.X <= 1 && f.Y >= 0 && f.Y <= 1 && f.Light >= -1 && f.Light <= 1 && f.Color >= 0 && f.Color <= 3, "invalid video transform")
+			}
+			check(c.Start <= maxFrames && c.In >= 0 && c.Frames > 0 && c.Frames <= a.Frames && c.In <= a.Frames-c.Frames && c.Start >= 0 && end(c) <= maxFrames, "trim outside source or past one hour (frames)")
 			check(c.Gain >= 0 && c.Gain <= 3 && c.Fade >= 0 && c.Fade <= c.Frames/2, "gain 0–3, fade at most half a clip")
 			check(i == 0 || t.Clips[i-1].Start+t.Clips[i-1].Frames <= c.Start, fmt.Sprintf("clips overlap on %s at %s s", t.Name, sec(c.Start)))
 		}
 	}
 	for _, t := range p.Titles {
-		check(strings.TrimSpace(t.Text) != "" && len(t.Text) <= 180 && !strings.ContainsAny(t.Text, "\x00\r\n") && t.Start >= 0 && t.Frames > 0 && t.Start+t.Frames <= maxFrames && (t.Ease == "smooth" || t.Ease == "linear"), "use one short line, positive duration and smooth or linear easing")
+		check(strings.TrimSpace(t.Text) != "" && len(t.Text) <= 180 && !strings.ContainsAny(t.Text, "\x00\r\n") && t.Start >= 0 && t.Start <= maxFrames && t.Frames <= maxFrames && t.Frames > 0 && t.Start+t.Frames <= maxFrames && (t.Ease == "smooth" || t.Ease == "linear"), "use one short line, positive duration and smooth or linear easing")
 		for _, v := range []Pose{t.From, t.To} {
 			check(v.X >= 0 && v.X <= 1 && v.Y >= 0 && v.Y <= 1 && v.Scale >= 0.25 && v.Scale <= 3 && v.Opacity >= 0 && v.Opacity <= 1, "position/opacity 0–1, scale 0.25–3")
 		}
@@ -323,6 +328,8 @@ func (p *Project) edit(c Command) {
 		return
 	case "remove":
 		s = slices.Delete(s, i, i+1)
+	case "transform":
+		s[i].Transform = c.Clip.Transform
 	case "trim":
 		s[i].In = c.Clip.In
 		s[i].Frames = c.Clip.Frames

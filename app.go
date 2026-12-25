@@ -294,6 +294,10 @@ func main() {
 		}
 	}()
 	a := os.Args[1:]
+	if len(a) == 1 && a[0] == "capabilities" {
+		os.Stdout.Write(encode(capabilities()))
+		return
+	}
 	if len(a) == 1 && a[0] == "--version" {
 		fmt.Println("raycut", sourceCommit)
 		return
@@ -421,6 +425,13 @@ func main() {
 	name := ""
 	var src io.Reader
 	switch c.Op {
+	case "propose":
+		check(len(a) == 1, "pipe a proposal on stdin")
+		b, e := io.ReadAll(io.LimitReader(os.Stdin, 2<<20+1))
+		must(e)
+		check(len(b) <= 2<<20, "proposal too large")
+		decode(b, &c)
+		check(c.Op == "propose", "expected propose")
 	case "edit":
 		check(len(a) == 2, "edit needs JSON")
 		decode([]byte(a[1]), &c)

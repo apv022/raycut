@@ -106,7 +106,17 @@ func render(p Project, id, op string) string {
 			args = append(args, "-t", sec(c.Frames))
 			args = append(args, input(file, filepath.Ext(file))...)
 			if t.Kind == "video" {
-				add("[%d:v]fps=25,scale=%d:%d:force_original_aspect_ratio=decrease:force_divisible_by=2,pad=%d:%d:(ow-iw)/2:(oh-ih)/2,setsar=1,format=yuv420p,tpad=stop_mode=clone:stop_duration=%s,trim=end_frame=%d,setpts=PTS-STARTPTS+%d/(25*TB)[v%d]", n, w, h, w, h, sec(c.Frames), c.Frames, c.Start, n)
+				fit := fmt.Sprintf("scale=%d:%d:force_original_aspect_ratio=decrease:force_divisible_by=2,pad=%d:%d:(ow-iw)/2:(oh-ih)/2", w, h, w, h)
+				if f := c.Transform; f != nil {
+					if f.Fill {
+						fit = fmt.Sprintf("scale=%d:%d:force_original_aspect_ratio=increase:force_divisible_by=2,crop=%d:%d:(iw-ow)*%f:(ih-oh)*%f", w, h, w, h, f.X, f.Y)
+					}
+					if f.Mirror {
+						fit += ",hflip"
+					}
+					fit += fmt.Sprintf(",eq=brightness=%f:saturation=%f", f.Light, f.Color)
+				}
+				add("[%d:v]fps=25,%s,setsar=1,format=yuv420p,tpad=stop_mode=clone:stop_duration=%s,trim=end_frame=%d,setpts=PTS-STARTPTS+%d/(25*TB)[v%d]", n, fit, sec(c.Frames), c.Frames, c.Start, n)
 				add("%s[v%d]overlay=eof_action=pass:repeatlast=0[o%d]", last, n, n)
 				last = fmt.Sprintf("[o%d]", n)
 			}

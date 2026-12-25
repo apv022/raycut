@@ -87,6 +87,10 @@ func run(c Command, cut, name string, r io.Reader) (res Result) {
 	must(e)
 	defer d.Close()
 	must(syscall.Flock(int(d.Fd()), syscall.LOCK_EX))
+	check(c.API == 0 || c.API == 1, "unsupported API")
+	if cut != "" {
+		dir("revisions")
+	}
 	doc := cutFile(cut)
 	var p Project
 	if c.Op == "init" {
@@ -106,6 +110,13 @@ func run(c Command, cut, name string, r io.Reader) (res Result) {
 		check(c.Revision == "" || c.Revision == id, "project changed, reload before editing")
 		switch c.Op {
 		case "inspect":
+		case "propose":
+			check(cut == "", "propose against main")
+			p.propose(c, id)
+			cut = c.Name
+		case "compare":
+			q, _ := loadHistory(c.Name)
+			res.Compared = &q
 		case "validate":
 			for _, i := range p.missing() {
 				panic(fmt.Sprintf("missing media: %s (media/%s)", p.Assets[i].Name, p.Assets[i].File))
@@ -124,8 +135,14 @@ func run(c Command, cut, name string, r io.Reader) (res Result) {
 			doc, cut = next, c.Name
 		case "promote":
 			check(cut == "", "promote from the main cut")
+			dir("revisions")
 			src, _ := decodeProject(read(cutFile(c.Name)))
 			src.validate()
+			if src.Proposal != nil {
+				check(src.Proposal.Base == id, "proposal based on a different main cut")
+				check(c.SHA256 == hash(encode(src)), "review this exact proposal before promotion")
+				src.Proposal = nil
+			}
 			if v1 {
 				keep(raw)
 			}
@@ -154,6 +171,9 @@ func run(c Command, cut, name string, r io.Reader) (res Result) {
 			p = next
 		default:
 			switch c.Op {
+			case "rollback":
+				check(c.Revision == id, "supply current revision")
+				p, _ = loadHistory(c.Name)
 			case "rename":
 				p.Name = c.Name
 			case "import":
@@ -190,6 +210,7 @@ func run(c Command, cut, name string, r io.Reader) (res Result) {
 			writeRedo(cut, nil)
 		}
 	}
+	res.API = 1
 	res.Project = p
 	res.Revision = hash(encode(p))
 	res.Missing = p.missing()
