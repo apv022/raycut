@@ -2,6 +2,8 @@
 
 A small Linux video editor for a person and a terminal agent working on the same cut. The Go binary embeds the browser editor. Rendering runs locally with FFmpeg and ffprobe. No application server outside your machine, JavaScript toolchain, sign-in, analytics or AI service.
 
+**Start here:** [Install from source](#install-from-source-on-linux), [make a first cut](#first-cut), or [open your editor from another paired Sol device](#open-it-from-your-other-devices-over-sol). RayCut keeps the project JSON and media in a folder you own; it doesn't include a model provider or upload your cut on your behalf.
+
 ![RayCut with two video tracks, an audio track and a lower third](evidence/editor-desktop.png)
 
 ## Install from source on Linux
@@ -101,32 +103,32 @@ The default folder is chosen in this order: --root, then RAYCUT_ROOT, then the s
 
 ## Open it from your other devices over Sol
 
-Standalone, RayCut serves only 127.0.0.1 on the machine it runs on (`raycut serve --port 8484` gives a stable local address). To edit the projects on one machine, say Homelab, from solarae or your phone, run it as a Sol app on Homelab. Sol carries the editor to your own devices over their authenticated device sessions, so there is no SSH tunnel, no public router port and nothing listening on the LAN. RayCut accepts only requests Sol vouches for as one of your own devices (Sol-Self), only from the app origins you assign, and, if you list them, only from chosen device IDs. Viewing, editing, uploads, thumbnails and renders all go through that check. Requests that skip Sol, come from a contact or an agent key, or carry another origin are refused.
+Standalone, RayCut serves only 127.0.0.1 on the machine it runs on (`raycut serve --port 8484` gives a stable local address). To edit projects on one machine, for example a HomeServer, from a paired Laptop or phone, run it as a Sol app on the host. Sol carries the editor to your own devices over their authenticated device sessions, so there is no SSH tunnel, no public router port and nothing listening on the LAN. RayCut accepts only requests Sol vouches for as one of your own devices (Sol-Self), only from the app origins you assign, and, if you list them, only from chosen device IDs. Viewing, editing, uploads, thumbnails and renders all go through that check. Requests that skip Sol, come from a contact or an agent key, or carry another origin are refused.
 
-On Homelab:
+On HomeServer (use your actual device ID):
 
 ```sh
 raycut sol-app ~/raycut-sol-app          # app.json (paired_ui) and a run script for this binary
 sol app install ~/raycut-sol-app
 sol do sol.devices.list                  # device IDs
-raycut sol-origin HOMELAB_DEVICE_ID      # the origins: on Homelab, and on your other devices
+raycut sol-origin HOST_DEVICE_ID         # origins on the host and paired devices
 ```
 
-Then add a Sol section to ~/.config/raycut/config.json on Homelab and restart the app (`sol app install` again does it):
+Then add a Sol section to `~/.config/raycut/config.json` on the host and restart the app (`sol app install` again does it). Replace the example absolute paths, origins, device IDs and label below with your own; retain other settings:
 
 ```json
 {
-  "Root": "/home/apv/SolDrive/RayCut",
-  "Workspaces": ["/home/apv/SolDrive/RayCut"],
+  "Root": "/home/example/SolDrive/RayCut",
+  "Workspaces": ["/home/example/SolDrive/RayCut"],
   "Sol": {
     "Origins": ["http://raycut.localhost:7777", "http://raycut.<label>.paired-app.localhost:7777"],
-    "Devices": ["HOMELAB_DEVICE_ID", "SOLARAE_DEVICE_ID", "PHONE_DEVICE_ID"],
-    "Place": "Homelab"
+    "Devices": ["HOST_DEVICE_ID", "LAPTOP_DEVICE_ID", "PHONE_DEVICE_ID"],
+    "Place": "HomeServer"
   }
 }
 ```
 
-sol-origin assumes Sol's usual UI port 7777; pass the port as a second argument if a device uses another. Each device opens RayCut from its Sol Apps list (RayCut · Homelab), at the paired origin above. In the editor the project folders are labelled as folders on Homelab, and the folder picker only browses the Workspaces. Renders run on Homelab. Without a Sol section RayCut refuses to start in this mode rather than guess.
+sol-origin assumes Sol's usual UI port 7777; pass the port as a second argument if a device uses another. Each device opens RayCut from its Sol Apps list (for example RayCut · HomeServer), at the assigned paired origin. In the editor the project folders are labelled as folders on that host, and the folder picker only browses the Workspaces. Renders run on the host. Without a Sol section RayCut refuses to start in this mode rather than guess.
 
 ### Named HTTPS app links
 
