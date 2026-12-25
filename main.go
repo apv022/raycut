@@ -29,7 +29,8 @@ type Command struct {
 	Title                                         Title
 }
 type Result struct {
-	Job      *Job `json:",omitempty"`
+	Analysis *Analysis `json:",omitempty"`
+	Job      *Job      `json:",omitempty"`
 	API      int
 	Compared *Project `json:",omitempty"`
 	Project  Project

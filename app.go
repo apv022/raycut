@@ -103,6 +103,16 @@ func action(s, cut string, c Command, name string, r io.Reader) (out any) {
 		c.Op = "inspect"
 		c.Name = "open"
 	}
+	if c.Op == "silence" || c.Op == "transcribe" {
+		check(cli, "local analysis is CLI only")
+		res := run(Command{Op: "inspect", Revision: c.Revision}, cut, "", nil)
+		if res.Error == "" {
+			a := analyze(res.Project, c.Index, c.Op == "transcribe")
+			res.Analysis = &a
+			res.Path = s
+		}
+		return res
+	}
 	res := run(c, cut, name, r)
 	if res.Error == "" && (c.Op == "init" || c.Op == "inspect" && c.Name == "open") {
 		save("scratch/recent", []byte("raycut recent\n")) // its time orders the recent list
@@ -290,7 +300,7 @@ const usage = `raycut [--root DIR] [--cut REVISION] COMMAND
   sol-origin HOST_DEVICE_ID [UI_PORT] | sol-app DIR
   PROJECT init | open | inspect | validate | rename NAME | import FILE | relink ASSET FILE
           edit JSON | undo | redo | preview | export | revisions | revise NAME | promote NAME
-          propose < request.json | job ID | cancel ID | done | active | serve`
+          transcribe INDEX | silence INDEX | propose < request.json | job ID | cancel ID | done | active | serve`
 
 func main() {
 	defer func() {
@@ -435,6 +445,10 @@ func main() {
 	name := ""
 	var src io.Reader
 	switch c.Op {
+	case "transcribe", "silence":
+		check(len(a) == 2, "provide asset index")
+		c.Index, e = strconv.Atoi(a[1])
+		must(e)
 	case "job", "cancel":
 		check(len(a) == 2, "provide job ID")
 		c.Name = a[1]

@@ -14,7 +14,7 @@ type Transform struct {
 }
 
 func capabilities() any {
-	return map[string]any{"Platforms": sizes, "Jobs": []string{"queue", "job", "cancel", "retry"}, "API": 1, "ProjectVersion": 2, "FPS": fps, "Operations": strings.Fields(edits), "Limits": map[string]int{"Frames": maxFrames, "Operations": 256}, "Proposal": Command{API: 1, Op: "propose", Name: "rough", Revision: "<main hash>", Steps: []Command{{Op: "split", Track: "v1", At: 25}}}}
+	return map[string]any{"Analysis": []string{"silence", "transcribe"}, "Platforms": sizes, "Jobs": []string{"queue", "job", "cancel", "retry"}, "API": 1, "ProjectVersion": 2, "FPS": fps, "Operations": strings.Fields(edits), "Limits": map[string]int{"Frames": maxFrames, "Operations": 256}, "Proposal": Command{API: 1, Op: "propose", Name: "rough", Revision: "<main hash>", Steps: []Command{{Op: "split", Track: "v1", At: 25}}}}
 }
 
 // Staged file names resolve only below assets/. Only the local CLI may read them.
