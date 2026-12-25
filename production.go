@@ -1,11 +1,14 @@
 package main
 
 import (
+	"context"
 	"fmt"
 	"os"
 	"os/exec"
 	"regexp"
+	"strconv"
 	"strings"
+	"time"
 )
 
 type Source struct {
@@ -89,12 +92,23 @@ func deliver(p Project, id string, v Variant) Delivery {
 	d := Delivery{Variant: v, Revision: id, Movie: out, Poster: base + ".jpg", Width: wh[0], Height: wh[1], Frames: p.Length(), Audio: true}
 	dims := tool("ffprobe", "-v", "error", "-select_streams", "v:0", "-show_entries", "stream=width,height", "-of", "csv=p=0", out)
 	check(strings.TrimSpace(string(dims)) == fmt.Sprintf("%d,%d", d.Width, d.Height), "output dimensions mismatch")
-	cmd := exec.CommandContext(renderContext, "ffmpeg", "-nostdin", "-hide_banner", "-xerror", "-i", out, "-af", "volumedetect", "-f", "null", "-")
+	ctx, cancel := context.WithTimeout(renderContext, 15*time.Minute)
+	defer cancel()
+	cmd := exec.CommandContext(ctx, "ffmpeg", "-nostdin", "-hide_banner", "-xerror", "-i", out, "-af", "ebur128=peak=true:framelog=verbose,volumedetect", "-f", "null", "-")
 	log, e := cmd.CombinedOutput()
 	must(e)
 	d.Levels = regexp.MustCompile(`(?:mean|max)_volume: [-.0-9]+ dB`).FindAllString(string(log), -1)
 	check(len(d.Levels) == 2, "audio analysis failed")
 	d.PeakWarning = strings.Contains(string(log), "max_volume: 0.0 dB")
+	for _, pattern := range []string{`I:\s+([-.0-9inf]+) LUFS`, `Peak:\s+([-.0-9inf]+) dBFS`} {
+		m := regexp.MustCompile(pattern).FindStringSubmatch(string(log))
+		check(len(m) == 2, "loudness analysis failed")
+		d.Levels = append(d.Levels, strings.Join(strings.Fields(m[0]), " "))
+		if strings.HasPrefix(m[0], "Peak") {
+			peak, _ := strconv.ParseFloat(m[1], 64)
+			d.PeakWarning = d.PeakWarning || peak >= 0
+		}
+	}
 	files.publish(d.Poster, tool("ffmpeg", "-v", "error", "-ss", sec(v.Poster), "-i", out, "-frames:v", "1", "-threads", "1", "-f", "image2pipe", "-vcodec", "mjpeg", "-"))
 	if cues := p.captions(); len(cues) > 0 {
 		files.publish(base+".srt", subtitleFile(cues, false))

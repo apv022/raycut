@@ -10,6 +10,9 @@ const edits = "rename aspect title motion addtrack order trackset removetrack in
 
 type Proposal struct{ Base, Request string }
 type Transform struct {
+	Size               float64 `json:",omitempty"`
+	Left               float64 `json:",omitempty"`
+	Top                float64 `json:",omitempty"`
 	Fill, Mirror       bool
 	X, Y, Light, Color float64
 }

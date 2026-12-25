@@ -155,7 +155,7 @@ func (p Project) validate() {
 			a := p.Assets[c.Asset]
 			check(t.Kind == "video" && a.Kind != "audio" || t.Kind == "audio" && a.Audio, "put pictures on video tracks and sound on audio tracks")
 			if f := c.Transform; f != nil {
-				check(t.Kind == "video" && f.X >= 0 && f.X <= 1 && f.Y >= 0 && f.Y <= 1 && f.Light >= -1 && f.Light <= 1 && f.Color >= 0 && f.Color <= 3, "invalid video transform")
+				check(t.Kind == "video" && f.X >= 0 && f.X <= 1 && f.Y >= 0 && f.Y <= 1 && f.Light >= -1 && f.Light <= 1 && f.Color >= 0 && f.Color <= 3 && (f.Size == 0 || f.Size >= .05 && f.Size <= 1) && f.Left >= 0 && f.Left <= 1 && f.Top >= 0 && f.Top <= 1, "invalid video transform")
 			}
 			check(c.Start <= maxFrames && c.In >= 0 && c.Frames > 0 && c.Frames <= a.Frames && c.In <= a.Frames-c.Frames && c.Start >= 0 && end(c) <= maxFrames, "trim outside source or past one hour (frames)")
 			check(c.Gain >= 0 && c.Gain <= 3 && c.Fade >= 0 && c.Fade <= c.Frames/2, "gain 0–3, fade at most half a clip")

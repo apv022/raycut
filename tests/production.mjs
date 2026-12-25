@@ -22,6 +22,8 @@ copyFileSync(join(src, 'pattern two.mp4'), file)
 symlinkSync(file, join(project, 'assets', 'link.mp4'))
 writeFileSync(join(project, 'assets', 'bad.mp4'), 'not media')
 const Source = { Origin: 'synthetic', Rights: 'original', Disclosure: 'none', Consent: 'no subjects', Approved: true }
+const graphic = join(project, 'assets', 'still.png')
+copyFileSync(join(src, 'still.png'), graphic)
 const pose = { X: 0.5, Y: 0.12, Opacity: 1, Scale: 0.8 }
 const request = {
     API: 1,
@@ -45,6 +47,15 @@ const request = {
         { Op: 'select', Index: 1, Track: 'v1' },
         { Op: 'select', Index: 0, Track: 'v1', At: 25 },
         { Op: 'transform', Track: 'v1', Clip: { Transform: { Mirror: true, Color: 0.9, Light: 0.05 } } },
+        {
+            Op: 'import',
+            Name: 'still.png',
+            SHA256: createHash('sha256').update(readFileSync(graphic)).digest('hex'),
+            Source,
+        },
+        { Op: 'addtrack', Kind: 'video', Name: 'Inset' },
+        { Op: 'order', Track: 'v2', To: 0 },
+        { Op: 'insert', Track: 'v2', Clip: { Asset: 1, Frames: 1, Transform: { Size: 0.25, Left: 0, Top: 0, Color: 1 } } },
         { Op: 'title', Title: { Text: 'STUDIO', Start: 0, Frames: 25, From: pose, To: pose, Ease: 'linear' } },
         {
             Op: 'variants',
@@ -63,8 +74,8 @@ const request = {
 for (const Name of ['../screen.mp4', 'link.mp4', 'bad.mp4']) {
     cli([project, 'propose'], { ...request, Steps: [{ ...request.Steps[0], Name }] }, true)
 }
-cli([project,'propose'],{...request, Steps:[request.Steps[0], {Op:'split',Track:'v1'}]},true)
-t.ok(!readdirSync(join(project,'media')).length,'invalid step rolled back imported files')
+cli([project, 'propose'], { ...request, Steps: [request.Steps[0], { Op: 'split', Track: 'v1' }] }, true)
+t.ok(!readdirSync(join(project, 'media')).length, 'invalid step rolled back imported files')
 const draft = cli([project, 'propose'], request)
 t.ok(cli([project, 'inspect']).Revision === base.Revision, 'rejections and proposals leave main intact')
 const main = action({ Op: 'promote', Name: 'First', SHA256: draft.Revision, Revision: base.Revision })
@@ -83,7 +94,7 @@ async function wait(id) {
     throw Error('job timed out')
 }
 t.ok((await wait(job.ID)).State === 'cancelled', 'cancel')
-t.ok(readdirSync(join(project,'exports')).length===1,'cancel left only master')
+t.ok(readdirSync(join(project, 'exports')).length === 1, 'cancel left only master')
 const done = await wait(action({ Op: 'retry', Name: job.ID, Revision }).Job.ID)
 t.ok(done.Completed.length === 3, 'retry rendered three destinations')
 for (const d of done.Completed) {
@@ -96,6 +107,26 @@ for (const d of done.Completed) {
             +video.nb_frames === 50 &&
             info.streams.some((s) => s.codec_type === 'audio' && +s.sample_rate === 48000),
         'verified ' + d.Movie,
+    )
+    t.ok(d.Levels.some((x) => x.endsWith('LUFS')) && !d.PeakWarning, 'checked loudness and peak')
+    const color = execFileSync('ffmpeg', [
+        '-v',
+        'error',
+        '-i',
+        path,
+        '-frames:v',
+        '2',
+        '-vf',
+        'crop=8:8:2:2,scale=1:1',
+        '-pix_fmt',
+        'rgb24',
+        '-f',
+        'rawvideo',
+        '-',
+    ])
+    t.ok(
+        color[0] > 220 && color[1] > 130 && color[2] < 50 && !color.slice(0, 3).equals(color.slice(3)),
+        'decoded one-frame orange inset',
     )
     const frame = execFileSync('ffmpeg', [
         '-v',

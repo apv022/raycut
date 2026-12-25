@@ -1333,7 +1333,7 @@ function inspect() {
     const others = title ? [] : p.Tracks.filter(o => fits(o, p.Assets[c.Asset]))
     box.innerHTML = `<h2>${title?'Title motion':'Clip settings'}</h2><p class=selection>${esc(nameOf(sel,c))} · ${title?'Titles':esc(t.Name)}</p>${title?`<label>Text<input id=text value="${esc(c.Text)}"></label>`:''}<div class=fields>${field('start','Start (s)',c.Start/FPS)}${title?'':field('in','Source in (s)',c.In/FPS)}${field('length','Duration (s)',c.Frames/FPS)}${title?`<label>Easing<select id=ease><option>smooth</option><option>linear</option></select></label>`:field('gain','Volume %',+(c.Gain*100).toFixed(1))+field('fade','Fade in/out (s)',c.Fade/FPS)}</div>
  ${title?`<small>From → To · X, Y and opacity 0–1</small><div class=fields>${['X','Y','Scale','Opacity'].map(k=>['From','To'].map(d=>field(d+k,d+' '+k,c[d][k])).join('')).join('')}</div>`:`<label>Track<select id=dest>${others.map(o=>`<option value="${o.ID}">${esc(o.Name)}</option>`).join('')}</select></label><div class=fields>${field('at','Split after (s)',+(c.Frames/50).toFixed(2))}<button id=split>Split</button></div>`}
- ${!title && t.Kind==='video'?`<details><summary>Reframe & color</summary><label><input id=fill type=checkbox ${c.Transform?.Fill?'checked':''}> Fill frame</label><label><input id=flip type=checkbox ${c.Transform?.Mirror?'checked':''}> Mirror</label><div class=fields>${field('fx','Focus X',c.Transform?.X??.5)+field('fy','Focus Y',c.Transform?.Y??.5)+field('light','Brightness',c.Transform?.Light??0)+field('color','Saturation',c.Transform?.Color??1)}</div></details>`:''}
+ ${!title && t.Kind==='video'?`<details><summary>Reframe & color</summary><label><input id=fill type=checkbox ${c.Transform?.Fill?'checked':''}> Fill frame</label><label><input id=flip type=checkbox ${c.Transform?.Mirror?'checked':''}> Mirror</label><div class=fields>${field('fx','Focus X',c.Transform?.X??.5)+field('fy','Focus Y',c.Transform?.Y??.5)+field('light','Brightness',c.Transform?.Light??0)+field('color','Saturation',c.Transform?.Color??1)+field('size','Inset size (0 off)',c.Transform?.Size??0)+field('left','Inset X',c.Transform?.Left??0)+field('top','Inset Y',c.Transform?.Top??0)}</div></details>`:''}
  <div class=row><button id=apply class=primary>Apply</button><button id=remove>Remove</button></div>`
     $('#remove').onclick = () => edit('remove')
     if (title) $('#ease').value = c.Ease
@@ -1375,8 +1375,8 @@ function inspect() {
             Fade: frames('fade')
         }
         if ($('#fill') && dest===t.ID) {
-            next.Transform={Fill:$('#fill').checked,Mirror:$('#flip').checked,X:val('fx'),Y:val('fy'),Light:val('light'),Color:val('color')}
-            if (!next.Transform.Fill && !next.Transform.Mirror && next.Transform.Light===0 && next.Transform.Color===1) delete next.Transform
+            next.Transform={Fill:$('#fill').checked,Mirror:$('#flip').checked,X:val('fx'),Y:val('fy'),Light:val('light'),Color:val('color'),Size:val('size'),Left:val('left'),Top:val('top')}
+            if (!next.Transform.Size && !next.Transform.Fill && !next.Transform.Mirror && next.Transform.Light===0 && next.Transform.Color===1) delete next.Transform
         }
         if (dest !== t.ID) {
             if (Frames !== c.Frames || next.In !== c.In || next.Gain !== c.Gain || next.Fade !== c.Fade) return message('Apply the clip settings first, then change the track', 'error')

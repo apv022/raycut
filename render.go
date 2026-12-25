@@ -118,7 +118,9 @@ func renderVariant(p Project, id, op string, v Variant) string {
 			args = append(args, input(file, filepath.Ext(file))...)
 			if t.Kind == "video" {
 				fit := fmt.Sprintf("scale=%d:%d:force_original_aspect_ratio=decrease:force_divisible_by=2,pad=%d:%d:(ow-iw)/2:(oh-ih)/2", w, h, w, h)
-				if v.Fill && (c.Transform == nil || !c.Transform.Fill) {
+				position := ""
+				pixel := "yuv420p"
+				if v.Fill && (c.Transform == nil || !c.Transform.Fill && c.Transform.Size == 0) {
 					f := Transform{Color: 1}
 					if c.Transform != nil {
 						f = *c.Transform
@@ -130,15 +132,21 @@ func renderVariant(p Project, id, op string, v Variant) string {
 				}
 				if f := c.Transform; f != nil {
 					if f.Fill {
-						fit = fmt.Sprintf("scale=%d:%d:force_original_aspect_ratio=increase:force_divisible_by=2,crop=%d:%d:(iw-ow)*%f:(ih-oh)*%f", w, h, w, h, f.X, f.Y)
+						fit = fmt.Sprintf("crop='min(iw,ih*%d/%d)':'min(ih,iw*%d/%d)':(iw-ow)*%f:(ih-oh)*%f,scale=%d:%d", w, h, h, w, f.X, f.Y, w, h)
+					}
+					if f.Size > 0 {
+						width, height := int(float64(w)*f.Size)/2*2, int(float64(h)*f.Size)/2*2
+						fit = fmt.Sprintf("scale=%d:%d:force_original_aspect_ratio=decrease:force_divisible_by=2", width, height)
+						pixel = "yuva420p"
+						position = fmt.Sprintf(":x=(W-w)*%f:y=(H-h)*%f", f.Left, f.Top)
 					}
 					if f.Mirror {
 						fit += ",hflip"
 					}
 					fit += fmt.Sprintf(",eq=brightness=%f:saturation=%f", f.Light, f.Color)
 				}
-				add("[%d:v]fps=25,%s,setsar=1,format=yuv420p,tpad=stop_mode=clone:stop_duration=%s,trim=end_frame=%d,setpts=PTS-STARTPTS+%d/(25*TB)[v%d]", n, fit, sec(c.Frames), c.Frames, c.Start, n)
-				add("%s[v%d]overlay=eof_action=pass:repeatlast=0[o%d]", last, n, n)
+				add("[%d:v]fps=25,%s,setsar=1,format=%s,tpad=stop_mode=clone:stop_duration=%s,trim=end_frame=%d,setpts=PTS-STARTPTS+%d/(25*TB)[v%d]", n, fit, pixel, sec(c.Frames), c.Frames, c.Start, n)
+				add("%s[v%d]overlay=eof_action=pass:repeatlast=0%s[o%d]", last, n, position, n)
 				last = fmt.Sprintf("[o%d]", n)
 			}
 			if a.Audio && c.Gain > 0 {
