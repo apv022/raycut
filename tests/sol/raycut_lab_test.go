@@ -104,6 +104,18 @@ func TestRayCutHosted(t *testing.T) {
 		t.Fatal(err)
 	}
 
+	// A hosted launcher delegates to the user's source build. Paired UI
+	// permission must never make it eligible for managed binary updates.
+	if cli := os.Getenv("SOL_CLI"); cli != "" {
+		for _, args := range [][]string{{"--check"}, {}} {
+			cmd := exec.Command(cli, append([]string{"update", "--dir", host.Dir(), "--apps"}, args...)...)
+			out, err := cmd.CombinedOutput()
+			if err == nil || !strings.Contains(string(out), "raycut 0.4.0") || !strings.Contains(string(out), "skipped: no trusted offer") {
+				t.Fatalf("expected unmanaged launcher to be skipped: %v %s", err, out)
+			}
+		}
+	}
+
 	type row struct {
 		ID, URL string
 		Running bool

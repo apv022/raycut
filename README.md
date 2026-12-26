@@ -259,3 +259,15 @@ See [test results and limits](TASKS.md), [Projects](evidence/projects.png), [the
 RayCut is licensed under the [GNU Affero General Public License v3.0](LICENSE)
 (AGPL-3.0). The UI kit files in `web/kit/` keep their [MIT license](web/kit/LICENSE), and the flower clip in
 the redesign screenshots stays CC0.
+
+### Verify the Sol launcher after a source upgrade
+
+The launcher points to the host's RayCut executable. Keep updating that
+executable with its original source installer as described above. Sol
+0.3.39 skips this launcher in `sol update --apps` even when paired access
+is enabled. No Android package or publisher binding is required.
+
+To test with a clean Sol v0.3.39 checkout, set CHROMIUM and PUPPETEER as
+in AGENTS.md and run `bash tests/sol/check.sh /path/to/sol` from this
+repository. It builds both programs, creates synthetic media and tests
+bulk check and apply, paired editing, undo and access denials in isolation.
